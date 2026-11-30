@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -505,7 +505,7 @@ test('drift: Codex and Grok get a starting-context alert from the sizes their lo
   assert.equal(drift('grok').status, 0, 'no Grok sessions yet: nothing to record, no failure');
 });
 
-test('Codex notifications: a throttled Stop hook starts the check, and a Codex window is named', () => {
+test('Codex notifications: the throttled Stop hook exits without waiting for stdin EOF', async () => {
   assert.equal(codexNotifyDue(1_000_000), true);
   assert.equal(codexNotifyDue(1_000_000 + 60_000), false, 'asked again within three minutes');
   assert.equal(codexNotifyDue(1_000_000 + 200_000), true);
@@ -516,11 +516,15 @@ test('Codex notifications: a throttled Stop hook starts the check, and a Codex w
 
   const { env } = stopState();
   env.CODEX_HOME = join(env.LIMITCAST_STATE, 'nocodex');
-  const hook = () => spawnSync('node', [bin, 'codex-notify', '--hook'], { env, input: '{}', encoding: 'utf8', timeout: 20000 });
-  assert.equal(hook().status, 0);
+  const hook = () => new Promise((resolve, reject) => {
+    const child = execFile(process.execPath, [bin, 'codex-notify', '--hook'], { env, timeout: 5000 },
+      (error) => error ? reject(error) : resolve());
+    child.stdin.write('{}\n');
+  });
+  await hook();
   assert.equal(existsSync(join(env.LIMITCAST_STATE, 'notify-codex.at')), false, 'notifications are off: nothing is started');
   writeFileSync(join(env.LIMITCAST_STATE, 'notify.on'), '');
-  assert.equal(hook().status, 0);
+  await hook();
   assert.equal(existsSync(join(env.LIMITCAST_STATE, 'notify-codex.at')), true, 'on: the check was started');
 });
 

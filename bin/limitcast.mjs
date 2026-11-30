@@ -580,7 +580,7 @@ if (cmd === '_optimize-hook') {
   // every few minutes it starts the check below in the background, so no Codex turn waits on reading the rollouts.
   try {
     if (args.includes('--hook')) {
-      readStdin();
+      // This hook needs no payload. Reading stdin can block past Codex's Stop deadline.
       if (notifyEnabled() && codexNotifyDue(now))
         spawn(process.execPath, [fileURLToPath(import.meta.url), 'codex-notify'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
     } else if (notifyEnabled()) {
