@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/emblem.png" alt="Limitcast forecast gauge connected to Claude Code, Codex, and Grok provider badges" width="420">
+  <a href="https://limitcast.dev/"><img src="https://limitcast.dev/og.png" alt="Limitcast usage forecasts for Claude Code, Codex, and Grok, with example terminal readings. Free and open source." width="760"></a>
 </p>
 
 <p align="center">
@@ -10,14 +10,12 @@
 </p>
 
 <p align="center">
-  <strong>Claude Code usage limits: forecast Codex and Grok too.</strong><br>
-  See when your usage window will run out, control subagent burn,<br>
-  and remove starting context you never use.
+  <strong>Know when your AI coding limits run out.</strong><br>
+  Forecast usage limits, guard new subagents, and trim unused starting context<br>
+  in Claude Code, Codex, and Grok.
 </p>
 
 <p align="center"><code>npm install -g limitcast</code></p>
-
-> **Follow Limitcast:** select **Watch → Custom → Releases** for updates. Enable email delivery in your GitHub notification settings to get release emails. [How to subscribe](docs/community.md#get-release-emails) · [Join Discussions](https://github.com/SamStull9007/limitcast/discussions)
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
@@ -28,9 +26,13 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
+Check your quota and reset times with the [Claude Code usage limits guide](https://limitcast.dev/blog/claude-code-usage-limits/) or the [Codex usage limits guide](https://limitcast.dev/blog/codex-usage-limits/).
+
+> **Follow Limitcast:** select **Watch → Custom → Releases** for updates. Enable email delivery in your GitHub notification settings to get release emails. [How to subscribe](docs/community.md#get-release-emails) · [Join Discussions](https://github.com/SamStull9007/limitcast/discussions)
+
 ---
 
-## Less overhead. More room to build.
+## Forecast, guard, and trim
 
 - **Forecast your windows.** See what's likely to run out first and pace your weekly allowance. `limitcast status`
 
