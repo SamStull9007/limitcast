@@ -1,189 +1,104 @@
-<p align="center">
-  <a href="https://limitcast.dev/"><img src="https://limitcast.dev/og.png" alt="Limitcast usage forecasts for Claude Code, Codex, and Grok, with example terminal readings. Free and open source." width="760"></a>
-</p>
+# Limitcast
 
-<p align="center">
-  <a href="https://www.npmjs.com/package/limitcast"><code>npm · limitcast</code></a>
-  <a href="https://github.com/SamStull9007/limitcast/actions/workflows/ci.yml"><img src="https://github.com/SamStull9007/limitcast/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
-  <a href="LICENSE"><code>MIT license</code></a>
-  <a href="https://nodejs.org"><code>Node.js 22+</code></a>
-</p>
-
-<p align="center">
-  <strong>Know when your AI coding limits run out.</strong><br>
-  Forecast usage limits, guard new subagents, and trim unused starting context<br>
-  in Claude Code, Codex, and Grok.
-</p>
-
-<p align="center"><code>npm install -g limitcast</code></p>
-
-<p align="center">
-  <a href="#quick-start">Quick start</a> ·
-  <a href="#see-it-in-action">Demo</a> ·
-  <a href="docs/tour.md">Visual tour</a> ·
-  <a href="docs/usage.md">Full guide</a> ·
-  <a href="https://limitcast.dev">Website</a> ·
-  <a href="CHANGELOG.md">Changelog</a>
-</p>
-
-Check your quota and reset times with the [Claude Code usage limits guide](https://limitcast.dev/blog/claude-code-usage-limits/) or the [Codex usage limits guide](https://limitcast.dev/blog/codex-usage-limits/).
-
-> **Follow Limitcast:** select **Watch → Custom → Releases** for updates. Enable email delivery in your GitHub notification settings to get release emails. [How to subscribe](docs/community.md#get-release-emails) · [Join Discussions](https://github.com/SamStull9007/limitcast/discussions)
-
----
-
-## Forecast, guard, and trim
-
-- **Forecast your windows.** See what's likely to run out first and pace your weekly allowance. `limitcast status`
-
-- **Keep agents in check.** Hold new subagents when capacity is tight, with receipts and optional budgets. The guard also holds a second subagent of the same type and prompt while the first is still running. `limitcast install --guard`
-
-- **Start lighter.** Inspect unused skills and MCP servers, then trim with backups and undo. Apply turns off only MCP servers quiet for 30 days. `limitcast trim`
-
-- **Learn from repository evidence.** Opt into repeated-failure detection, safe check-command learning, reversible built-in capability pruning and a bounded source map. `limitcast install --optimize` — see [the optimizer guide](docs/optimizer.md) for scope, safeguards and verification limits. Optional model-backed judging/learning and Copilot/Pi adapters are available; model calls consume your Codex plan.
-
-<a id="free-and-open-source"></a>
-
-**Free and open source.** All features are included. No Limitcast account, license key, or subscription required. Runs locally on **macOS, Linux and Windows** with **Node.js 22+**. Native Windows hooks require [Git for Windows](https://git-scm.com/downloads/win); WSL is optional.
+Limitcast forecasts usage limits for **Claude Code, Codex, and Grok**. See how much allowance you have left and whether it will last until your next reset.
 
 <a id="install"></a>
 
 ## Quick start
 
+Requires **Node.js 22+** on macOS, Linux, or Windows. Native Windows hooks require [Git for Windows](https://git-scm.com/downloads/win).
+
 ```sh
 npm install -g limitcast
-limitcast onboard              # Read-only setup checks and a first useful result
-limitcast install              # Add the status-line recorder
-limitcast doctor               # Check the integration
+limitcast onboard
 ```
 
-Restart Claude Code after installing. Your existing status line stays in place, with the Limitcast line underneath. Installation backs up your settings; `limitcast uninstall` restores them.
+`onboard` checks your setup and tells you what to run next. Choose your tool below.
 
-On **Windows**, install Node.js 22+ and Git for Windows first, then run the same commands in PowerShell, Command Prompt or Git Bash. Use `npm.cmd` if PowerShell blocks `npm.ps1`. Limitcast uses Git Bash for its hook launcher and preserves Windows paths containing spaces. If Git Bash is installed in a custom location, set `CLAUDE_CODE_GIT_BASH_PATH` to its `bash.exe` before installing and starting Claude Code. Configure an existing status-line command to run in Git Bash (for a PowerShell script, invoke `powershell -NoProfile -File C:/path/script.ps1`). Desktop alerts use Windows PowerShell notifications; `limitcast notify test` checks whether Windows permits them.
-
-Want protection as well as visibility? Enable the optional guard:
-
-```sh
-limitcast install --guard
-```
-
-The guard holds **new** subagents when a usage window is on pace to run out; existing agents continue. `LIMITCAST_ALLOW=1` overrides a hold. [Guard behavior and thresholds →](docs/usage.md#subagent-guard)
+- **Claude Code.** Run `limitcast install`, restart Claude Code, and complete a normal turn so Limitcast can record the first readings. Your existing status line stays in place.
+- **Codex.** Run `limitcast status` after a normal turn. Forecasts read your existing Codex session logs without a hook.
+- **Grok.** Run `limitcast report --src grok` to see usage. To forecast a limit, set a dollar budget with `limitcast budget grok <usd>` or [opt into weekly usage readings](docs/usage.md#install).
 
 <details>
-<summary><strong>Homebrew or Claude Code plugin</strong></summary>
+<summary>Homebrew, Claude Code plugin, and Windows setup</summary>
 
-Install with Homebrew:
+**Homebrew**
 
 ```sh
 brew trust samstull9007/limitcast
 brew install samstull9007/limitcast/limitcast
 ```
 
-Or add the Claude Code plugin for `/limitcast:status`, `/limitcast:results`, `/limitcast:trim`, `/limitcast:memory-audit`, and `/limitcast:memory-split`:
+**Claude Code plugin**
 
 ```text
 /plugin marketplace add SamStull9007/limitcast
 /plugin install limitcast@limitcast
 ```
 
-The status-line recorder still comes from `limitcast install`.
+The plugin adds commands like `/limitcast:status` and `/limitcast:trim`. Run `limitcast install` for the status-line recorder.
+
+**Windows**
+
+Use PowerShell, Command Prompt, or Git Bash. If PowerShell blocks `npm.ps1`, use `npm.cmd`. Git Bash launches the hooks and WSL is optional. See the [Windows setup and troubleshooting notes](docs/usage.md#install).
 
 </details>
+
+<a id="forecast-guard-and-trim"></a>
 
 ## See it in action
 
-**[Take the illustrated tour →](docs/tour.md)** Forecast your windows, give subagents a budget, and inspect what you load.
+![Example Limitcast status output. Claude’s five-hour window is 71% used and is projected to run out at 16:40, twenty minutes before its reset.](docs/assets/forecast-preview.png)
 
-![Actual Limitcast CLI output in a framed terminal: usage forecasts, project and model reports, and a capacity summary. Synthetic demo data.](docs/assets/showcase.png)
+In this example, Claude Code is on pace to reach its five-hour limit **20 minutes before it resets**. You could finish the current work, wait to start a parallel job, or use a provider with room left. Once your own readings are available, run `limitcast status` to see the forecast.
 
-<p align="center"><sub>Actual CLI output, arranged for readability · synthetic demo data · estimates are not measured financial savings</sub></p>
+[Watch the terminal demo](https://limitcast.dev/#demo-title) · [See the illustrated tour](docs/tour.md) · [Visit limitcast.dev](https://limitcast.dev/)
 
-<details>
-<summary><strong>Watch the recorded terminal walkthrough</strong></summary>
-
-![Limitcast status, trim, and results running in a terminal](https://limitcast.dev/demo.gif)
-
-</details>
-
-### Find the context you carry into every session
-
-Run `limitcast trim` to inspect what your sessions load. It names unused skills and servers and estimates their starting-context cost.
-
-Your findings depend on your local sessions. `trim` inspects first. Use `trim keep <name>` to protect essentials, `trim --apply` to make the changes, and `trim --undo` to reverse them.
-
-## Three tools. One place to understand usage.
-
-| Capability | Claude Code | Codex | Grok |
-| --- | --- | --- | --- |
-| Usage forecast | Status-line readings | Session logs | Dollar budget or opt-in weekly readings |
-| Subagent guard | `Task` / `Agent` | `spawn_agent` | `spawn_subagent` |
-| Token report | Supported | Supported | Per-turn ledger |
-| Context trim | `trim` | `trim --codex` | `trim --grok` |
-
-**Codex:** forecasts and reports read your existing logs without setup. `install --guard` adds the hook; approve it in Codex before it runs.
-
-**Grok:** reports read local spend. Set a dollar cap with `limitcast budget grok <usd>` for forecasts and guarding, or opt into real weekly usage with `limitcast grok-usage on`. [Provider setup and qualifications →](docs/usage.md#install)
-
+<a id="pick-your-next-move"></a>
 <a id="commands"></a>
+<a id="find-the-context-you-carry-into-every-session"></a>
 
-## Pick your next move
+## Commands for everyday use
 
-| I want to… | Run |
+| To do this | Run |
 | --- | --- |
-| See usage, burn rate, and reset times | `limitcast status` |
-| Find what's consuming tokens | `limitcast report --why` (add `--src codex` or `--src grok`) |
-| Limit subagent spend to 15% of a window | `limitcast budget subagents 15` |
-| Cap one subagent type per session | `limitcast budget type general-purpose 1` |
-| Pace the weekly allowance day by day | `limitcast budget today on` |
-| Get a desktop alert | `limitcast notify on` |
-| Review activity and protection decisions | `limitcast results` |
-| Check the project's memory index | `limitcast memory` |
+| Check usage, estimated runout, and reset times | `limitcast status` |
+| See where your new tokens went | `limitcast report --why` |
+| Protect the end of a usage window | `limitcast install --guard` |
+| Inspect unused skills and MCP servers | `limitcast trim` |
+| Review recent usage and guard decisions | `limitcast results` |
 
-[All commands, notification options, model controls, and setup details →](docs/usage.md#commands)
+The [optional guard](docs/usage.md#subagent-guard) can hold new subagents when a limit is approaching. Agents already running continue. Restart your coding tool after enabling it and approve the new hook in Codex if prompted.
 
-## Your data stays yours
+`limitcast trim` previews changes. Use `limitcast trim keep <name>` to protect items you need, `limitcast trim --apply` to make changes, and `limitcast trim --undo` to reverse them. See the [command reference](docs/usage.md#commands) for provider flags and options.
 
-Limitcast reads usage readings and session logs already on your machine. Reports remain local, sharing totals is voluntary, and no billing-service connection is required.
-
-Three optional features make network requests, all **off by default**:
-
-- **Phone or webhook notifications** send notification text to the service you choose.
-- **Grok weekly usage** reads Grok's existing login and sends it only to grok.com to retrieve your usage. Redirects are refused; the login is never stored or logged by Limitcast.
-- **Optimizer model learning/judging** uses your authenticated Codex CLI and its configured model service. It sends allowlisted check commands, counts and hashed identities; it excludes raw prompts, source text, transcripts and tool output. Calls consume your Codex allowance. [Scope and controls →](docs/optimizer.md#optional-model-learning-and-judging)
-
-Context reductions are estimates against a recorded baseline, not measured causal savings or a lower subscription bill. Forecasts depend on observed usage. [How forecasting and measurement work →](docs/usage.md#how-the-forecast-works)
-
-<details>
-<summary><strong>Technical reference and upgrade notes</strong></summary>
-
+<a id="three-tools-one-place-to-understand-usage"></a>
 <a id="subagent-guard"></a>
-
-**Subagent guard:** [Thresholds, overrides, receipts, and cold-cache behavior](docs/usage.md#subagent-guard).
-
 <a id="how-the-forecast-works"></a>
-
-**How the forecast works:** [Sampling, burn rates, weekly pacing, and account separation](docs/usage.md#how-the-forecast-works).
-
 <a id="measuring-recurring-value"></a>
-
-**Measuring recurring value:** [Baselines, time windows, and what the evidence can establish](docs/usage.md#measuring-recurring-value).
-
 <a id="upgrading-to-0150"></a>
 
-**Upgrading from before 0.15.0:** All features are free. Previously preview-only guards enforce after upgrading. [Behavior changes and opt-out](docs/usage.md#upgrading-to-0150).
+## Documentation
 
-</details>
+- **Check your provider’s reset times** in the [Claude Code usage limits guide](https://limitcast.dev/blog/claude-code-usage-limits/) or the [Codex usage limits guide](https://limitcast.dev/blog/codex-usage-limits/).
+- **Understand forecasts and reports** with the [forecast method](docs/usage.md#how-the-forecast-works) and [measurement guide](docs/usage.md#measuring-recurring-value).
+- **Explore advanced controls** in the [optimizer guide](docs/optimizer.md), or see the [upgrade notes](docs/usage.md#upgrading-to-0150) for versions before 0.15.0.
+- **Check or remove the integration** with `limitcast doctor` or `limitcast uninstall`. Uninstall restores the previous setup.
 
-## Build with us
+<a id="free-and-open-source"></a>
+<a id="your-data-stays-yours"></a>
 
-Found a rough edge? [Report a bug](https://github.com/SamStull9007/limitcast/issues/new/choose). Ask questions in [Q&A](https://github.com/SamStull9007/limitcast/discussions/categories/q-a), propose improvements in [Ideas](https://github.com/SamStull9007/limitcast/discussions/categories/ideas), or [try it for a week](docs/community.md#try-it-for-a-week) and share a reviewed check-in. [Contributions are welcome](CONTRIBUTING.md).
+## Privacy and license
 
-```sh
-git clone https://github.com/SamStull9007/limitcast.git
-cd limitcast
-npm test
-```
+Limitcast reads available usage and session data on your machine. All features are free under the [MIT License](LICENSE).
 
+Three optional features make network requests and are off by default. Phone and webhook alerts send notification text to your chosen service. Grok weekly usage sends your existing Grok login only to grok.com to retrieve readings. Optimizer model calls use your authenticated Codex CLI and send allowlisted check commands, counts, and hashed identities. See the [privacy FAQ](https://limitcast.dev/#faq) and [optimizer data controls](docs/optimizer.md#optional-model-learning-and-judging).
+
+<a id="build-with-us"></a>
 <a id="license"></a>
 
-Created by **Sam Stull** · [MIT License](LICENSE) · [Release history](CHANGELOG.md)
+## Community
+
+[Ask a question](https://github.com/SamStull9007/limitcast/discussions) · [Report an issue](https://github.com/SamStull9007/limitcast/issues/new/choose) · [Contribute](CONTRIBUTING.md) · [Get release emails](docs/community.md#get-release-emails)
+
+Created by **Sam Stull**. [Changelog](CHANGELOG.md) · [Build status](https://github.com/SamStull9007/limitcast/actions/workflows/ci.yml)
