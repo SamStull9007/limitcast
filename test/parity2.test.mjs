@@ -516,11 +516,13 @@ test('Codex notifications: the throttled Stop hook exits without waiting for std
 
   const { env } = stopState();
   env.CODEX_HOME = join(env.LIMITCAST_STATE, 'nocodex');
-  const hook = () => new Promise((resolve, reject) => {
-    const child = execFile(process.execPath, [bin, 'codex-notify', '--hook'], { env, timeout: 5000 },
-      (error) => error ? reject(error) : resolve());
-    child.stdin.write('{}\n');
-  });
+  const hook = () =>
+    new Promise((resolve, reject) => {
+      const child = execFile(process.execPath, [bin, 'codex-notify', '--hook'], { env, timeout: 5000 }, (error) =>
+        error ? reject(error) : resolve(),
+      );
+      child.stdin.write('{}\n');
+    });
   await hook();
   assert.equal(existsSync(join(env.LIMITCAST_STATE, 'notify-codex.at')), false, 'notifications are off: nothing is started');
   writeFileSync(join(env.LIMITCAST_STATE, 'notify.on'), '');
