@@ -375,6 +375,19 @@ export async function* jsonlLines(file) {
 }
 
 /**
+ * A file's mtime in ms, or -Infinity when it cannot be read: a dangling symlink or a file removed mid-scan
+ * drops out of the scan instead of crashing it.
+ * @param {string} p
+ */
+export function mtimeMs(p) {
+  try {
+    return statSync(p).mtimeMs;
+  } catch {
+    return Number.NEGATIVE_INFINITY;
+  }
+}
+
+/**
  * .jsonl files under `dir` modified since `since`.
  * @param {string} dir
  * @param {number} since
@@ -388,7 +401,7 @@ export function jsonlFiles(dir, since, keep) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, e.name);
     if (e.isDirectory()) out.push(...jsonlFiles(p, since, keep));
-    else if (e.name.endsWith('.jsonl') && keep(e.name) && statSync(p).mtimeMs >= since) out.push(p);
+    else if (e.name.endsWith('.jsonl') && keep(e.name) && mtimeMs(p) >= since) out.push(p);
   }
   return out;
 }

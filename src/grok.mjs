@@ -6,7 +6,7 @@ import { codexServers, setEnabled } from './codex.mjs';
 import { windowMs } from './forecast.mjs';
 import { KEEP_MS, renameRetrying, stateDir, updateConfig, withStateLock } from './store.mjs';
 import { commitTransaction, editFiles, editText, readLedger, recoverTransaction } from './transaction.mjs';
-import { grokRoot } from './usage.mjs';
+import { grokRoot, mtimeMs } from './usage.mjs';
 
 /** @typedef {import('./forecast.mjs').Sample} Sample */
 
@@ -869,7 +869,10 @@ function newestFiles(dir, keep) {
     for (const e of readdirSync(d, { withFileTypes: true })) {
       const p = join(d, e.name);
       if (e.isDirectory()) walk(p);
-      else if (keep(e.name)) found.push({ p, m: statSync(p).mtimeMs });
+      else if (keep(e.name)) {
+        const m = mtimeMs(p);
+        if (Number.isFinite(m)) found.push({ p, m });
+      }
     }
   };
   walk(dir);

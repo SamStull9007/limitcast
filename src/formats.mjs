@@ -1,8 +1,8 @@
 // @ts-check
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stateDir } from './store.mjs';
-import { claudeRoot, codexRoot, grokRoot, jsonlLines } from './usage.mjs';
+import { claudeRoot, codexRoot, grokRoot, jsonlLines, mtimeMs } from './usage.mjs';
 
 /**
  * limitcast reads Claude Code's, Codex's and Grok's own log formats, which can change in any release.
@@ -93,7 +93,7 @@ export function newest(dir, keep) {
       const p = join(d, e.name);
       if (e.isDirectory()) walk(p);
       else if (keep(e.name)) {
-        const m = statSync(p).mtimeMs;
+        const m = mtimeMs(p);
         if (m > bestM) [best, bestM] = [p, m];
       }
     }
