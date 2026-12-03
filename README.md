@@ -1,6 +1,8 @@
 # Limitcast
 
-Limitcast forecasts usage limits for **Claude Code, Codex, and Grok**. See how much allowance you have left and whether it will last until your next reset.
+[![npm version](https://img.shields.io/npm/v/limitcast.svg)](https://www.npmjs.com/package/limitcast) [![CI](https://github.com/SamStull9007/limitcast/actions/workflows/ci.yml/badge.svg)](https://github.com/SamStull9007/limitcast/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/npm/l/limitcast.svg)](LICENSE) ![Node.js 22+](https://img.shields.io/badge/node-%3E%3D22-3c873a.svg)
+
+Limitcast forecasts usage limits for **Claude Code, Codex, and Grok**. See how much allowance you have left, whether it will last until your next reset, and what to do about it: hold new subagents, trim the context you load, and get warned in time. Free, MIT-licensed, and local-first.
 
 <a id="install"></a>
 
@@ -36,7 +38,7 @@ brew install samstull9007/limitcast/limitcast
 /plugin install limitcast@limitcast
 ```
 
-The plugin adds commands like `/limitcast:status` and `/limitcast:trim`. Run `limitcast install` for the status-line recorder.
+The plugin adds `/limitcast:status`, `/limitcast:results`, `/limitcast:trim`, `/limitcast:memory-audit` and `/limitcast:memory-split`. Run `limitcast install` for the status-line recorder.
 
 **Windows**
 
@@ -54,23 +56,126 @@ In this example, Claude Code is on pace to reach its five-hour limit **20 minute
 
 [Watch the terminal demo](https://limitcast.dev/#demo-title) · [See the illustrated tour](docs/tour.md) · [Visit limitcast.dev](https://limitcast.dev/)
 
+## What Limitcast does
+
+### Know when you will run out
+
+- **Runout forecast.** Burn rate and the clock time each 5-hour and weekly window runs out, with NEAR and AT_RISK tiers. When a window is on pace to run out, `status` names the one that binds first and where else you have room.
+- **Status line.** Wraps your existing Claude Code status line and adds the forecast beneath it, such as `limitcast: 5h 14% · 7d 18% · today 9% left`. `uninstall` restores the original.
+- **Daily allowance.** Today's even share of each weekly window, so you can pace the week.
+- **Limit-change alert.** Re-measures how many tokens move your meter by 1% every day and tells you when that shifts by 15% or more.
+- **Other accounts.** Lists your other Claude accounts, and points to one with room when this one is near its limit.
+- **Plan fit.** `limitcast plan` says whether you reached your limits often enough to consider a larger plan, or used so little that a smaller one would have fit.
+
+### Stop the run-out before it happens
+
+- **Subagent guard** for Claude Code, Codex, and Grok. Holds a new subagent when that tool's own window is on pace to run out before it resets. Agents already running continue.
+- **Subagent receipts and budgets.** See what each finished subagent cost, set `budget subagents` as a share of the window, or cap starts per type with `budget type`.
+- **Model pinning.** Run a subagent type on a model you choose, and move new Claude subagents to Sonnet while a window is tight.
+- **Duplicate-spawn hold.** Holds a second spawn of the same type and prompt while the first is still running.
+- **Cold-cache warning.** Tells you what the next message costs after 5 idle minutes, and holds the first message once after 60.
+- **Daily budget.** `budget today on` holds new subagents once today's share of a weekly window is used.
+- **After-reset jobs.** `limitcast after-reset -- <command>` waits for the window to reset, then runs your command.
+
+### Trim what you carry into every session
+
+- **Trim advisor.** Measures your latest session's starting context, names the skills and MCP servers you have not used, and shows what each costs. `trim --apply` makes the cuts, `trim --undo` reverses them exactly, and `trim keep <name>` protects what you need.
+- **Codex and Grok.** `trim --codex` and `trim --grok` do the same for `AGENTS.md`, system prompt and tool definitions, and unused MCP servers.
+- **Auto-memory audit.** `limitcast memory` checks how much of `MEMORY.md` Claude Code loads each session, finds broken links and unlinked notes, and `/limitcast:memory-split` splits oversized files.
+- **Large tool-output notice.** With `install --alerts`, flags a single tool result of about 20k tokens or more and suggests what to ask for next time.
+
+### See where your tokens went
+
+- **Burn report.** `limitcast report` breaks Claude Code, Codex, and Grok tokens down by day, project, model, and session, with API-equivalent cost.
+- **Where new tokens went.** `report --why` splits subagents, session starts, cache rebuilds, tool results, and model output. `report --jobs` finds the scheduled jobs that spend the most just starting.
+- **Capacity report.** `limitcast results` shows recorded consumption, applied protection decisions, forecast evidence, and an estimate of context tokens not re-sent. `results --html` opens a local dashboard.
+
+### Get told in time
+
+- **Notifications.** Desktop notifications when a window turns NEAR, AT_RISK, or HIT, and when it resets. Optionally send them to your phone with ntfy or to a Slack or Discord webhook.
+- **Weekly summaries and drift alerts.** With `install --alerts`, starting-context drift and weekly summaries.
+
+### Repository optimizer (opt-in)
+
+- **Failure-loop detection** that redirects only after a sustained repeated-failure segment.
+- **Check-command learning** that remembers a working replacement when a recognized check command's executable is missing.
+- **Capability pruning** for built-in capabilities and MCP servers a repository never uses, with receipts and exact undo.
+- **Source map** that gives agents a bounded view of the repository.
+
+See the [optimizer guide](docs/optimizer.md).
+
+### Stays out of your way
+
+- **Local first.** Reads the readings Claude Code passes to your status line and the logs Claude Code, Codex, and Grok already write.
+- **Safe to install.** `install` backs up settings and `uninstall` restores them. `doctor` checks the setup daily, and the guard allows the call if it ever fails.
+- **Override anytime.** `LIMITCAST_ALLOW=1` bypasses the guard for a command or session.
+
+## Works with Claude Code, Codex, and Grok
+
+| | Claude Code | Codex | Grok |
+| --- | --- | --- | --- |
+| Runout forecast | Status-line readings | Session logs, no hook needed | Dollar budget or opt-in weekly usage |
+| Subagent guard | Yes | Yes, after you approve the hook | Yes, with a budget or weekly usage |
+| Subagent receipts | Share of the 5-hour window | API-equivalent dollars | API-equivalent dollars |
+| Model pinning | `subagent-model` | Not available | `subagent-model` with a Grok model id |
+| Context trim | `trim` | `trim --codex` | `trim --grok` |
+| Burn report | Yes | Yes | Yes |
+| Repository optimizer | Yes | Yes | Yes |
+
+The optimizer also has adapters for Copilot CLI and Pi.
+
 <a id="pick-your-next-move"></a>
 <a id="commands"></a>
 <a id="find-the-context-you-carry-into-every-session"></a>
 
-## Commands for everyday use
+## Commands
 
 | To do this | Run |
 | --- | --- |
+| Check your setup, read-only | `limitcast onboard` |
 | Check usage, estimated runout, and reset times | `limitcast status` |
-| See where your new tokens went | `limitcast report --why` |
+| Install the status-line recorder | `limitcast install` |
 | Protect the end of a usage window | `limitcast install --guard` |
-| Inspect unused skills and MCP servers | `limitcast trim` |
-| Review recent usage and guard decisions | `limitcast results` |
+| Add alerts and weekly summaries | `limitcast install --alerts` |
+| Turn on the repository optimizer | `limitcast install --optimize` |
+| See usage by day, project, model, and session | `limitcast report` |
+| See where your new tokens went | `limitcast report --why` |
+| Find costly scheduled jobs | `limitcast report --jobs` |
+| Review recent usage and guard decisions | `limitcast results` (add `--html` for a dashboard) |
+| Budget subagents as a share of a window | `limitcast budget subagents 15` |
+| Cap subagent starts per type | `limitcast budget type <type> <count>` |
+| Pin a model for a subagent type | `limitcast subagent-model explore sonnet` |
+| Check whether your plan fits | `limitcast plan set max5`, then `limitcast plan` |
+| Inspect unused skills and MCP servers | `limitcast trim` (add `--codex` or `--grok`) |
+| Apply, undo, or protect trim cuts | `limitcast trim --apply`, `trim --undo`, `trim keep <name>` |
+| Audit Claude Code's auto-memory | `limitcast memory` |
+| Get desktop, phone, or webhook alerts | `limitcast notify on`, `notify ntfy <topic>`, `notify webhook <url>` |
+| Run a job when a window resets | `limitcast after-reset -- <command>` |
+| Read Grok's weekly usage | `limitcast grok-usage on` |
+| Check or repair the integration | `limitcast doctor` (add `--fix`) |
+| Remove the integration | `limitcast uninstall` |
 
 The [optional guard](docs/usage.md#subagent-guard) can hold new subagents when a limit is approaching. Agents already running continue. Restart your coding tool after enabling it and approve the new hook in Codex if prompted.
 
-`limitcast trim` previews changes. Use `limitcast trim keep <name>` to protect items you need, `limitcast trim --apply` to make changes, and `limitcast trim --undo` to reverse them. See the [command reference](docs/usage.md#commands) for provider flags and options.
+`limitcast trim` previews changes. Use `limitcast trim keep <name>` to protect items you need, `limitcast trim --apply` to make changes, and `limitcast trim --undo` to reverse them. See the [command reference](docs/usage.md#commands) for every flag and option.
+
+## How it compares
+
+[CodeBurn](https://github.com/getagentseal/codeburn) is a free, MIT-licensed tool that explains where AI spend went across 42 tools. Limitcast focuses on whether a usage window will last and on acting before it does. They suit different jobs and can run side by side.
+
+| | Limitcast | CodeBurn |
+| --- | --- | --- |
+| Main question | Will my window last until reset? | Where did my AI spend go? |
+| Tools covered | Claude Code, Codex, Grok | 42 tools |
+| Runout forecast | Clock time from burn rate, per window | Used percent and reset time per window, plus monthly pace against your plan |
+| Subagent guard | Window-aware, on Claude Code, Codex, and Grok | Per-session dollar caps on Claude Code |
+| Receipts, budgets, and model pinning for subagents | Yes | No equivalent found |
+| Alerts | Desktop, ntfy, Slack and Discord webhooks | No equivalent found |
+| Context trimming | `trim`, with apply, undo, and a keep-list | `optimize`, with grades, apply, undo, and a follow-up report |
+| Interfaces | Terminal, status line, local HTML report | Desktop app, menu bar, VS Code extension, web dashboard, MCP server |
+| Spend analytics | Burn report and capacity report | Drill-down by session, branch, and task, model comparison, PR yield, export |
+
+Checked on 3 December 2026 against CodeBurn's public README and docs. "No equivalent found" means we did not find the feature there. Limitcast is independent and not affiliated with CodeBurn. For the full, sourced comparison, including where CodeBurn is stronger, read [Limitcast vs CodeBurn](https://limitcast.dev/compare/codeburn/).
 
 <a id="three-tools-one-place-to-understand-usage"></a>
 <a id="subagent-guard"></a>
@@ -80,9 +185,11 @@ The [optional guard](docs/usage.md#subagent-guard) can hold new subagents when a
 
 ## Documentation
 
+- **Set up and explore** with the [usage guide](docs/usage.md), the [illustrated tour](docs/tour.md), and the [feature guide](https://limitcast.dev/guide/).
 - **Check your provider’s reset times** in the [Claude Code usage limits guide](https://limitcast.dev/blog/claude-code-usage-limits/) or the [Codex usage limits guide](https://limitcast.dev/blog/codex-usage-limits/).
 - **Understand forecasts and reports** with the [forecast method](docs/usage.md#how-the-forecast-works) and [measurement guide](docs/usage.md#measuring-recurring-value).
-- **Explore advanced controls** in the [optimizer guide](docs/optimizer.md), or see the [upgrade notes](docs/usage.md#upgrading-to-0150) for versions before 0.15.0.
+- **Explore advanced controls** in the [subagent guard notes](docs/usage.md#subagent-guard) and the [optimizer guide](docs/optimizer.md), or see the [upgrade notes](docs/usage.md#upgrading-to-0150) for versions before 0.15.0.
+- **See what changed** in the [changelog](CHANGELOG.md) and the [Limitcast blog](https://limitcast.dev/blog/).
 - **Check or remove the integration** with `limitcast doctor` or `limitcast uninstall`. Uninstall restores the previous setup.
 
 <a id="free-and-open-source"></a>
@@ -90,9 +197,9 @@ The [optional guard](docs/usage.md#subagent-guard) can hold new subagents when a
 
 ## Privacy and license
 
-Limitcast reads available usage and session data on your machine. All features are free under the [MIT License](LICENSE).
+Limitcast reads available usage and session data on your machine. All features are free under the [MIT License](LICENSE), with no account, subscription, or license key.
 
-Three optional features make network requests and are off by default. Phone and webhook alerts send notification text to your chosen service. Grok weekly usage sends your existing Grok login only to grok.com to retrieve readings. Optimizer model calls use your authenticated Codex CLI and send allowlisted check commands, counts, and hashed identities. See the [privacy FAQ](https://limitcast.dev/#faq) and [optimizer data controls](docs/optimizer.md#optional-model-learning-and-judging).
+Three optional features make network requests and are off by default. Phone and webhook alerts send notification text to your chosen service. Grok weekly usage sends your existing Grok login only to grok.com to retrieve readings. Optimizer model calls use your authenticated Codex CLI, consume your Codex allowance, and send allowlisted check commands, counts, and hashed identities. See the [privacy FAQ](https://limitcast.dev/#faq) and [optimizer data controls](docs/optimizer.md#optional-model-learning-and-judging).
 
 <a id="build-with-us"></a>
 <a id="license"></a>
