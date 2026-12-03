@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.21.0 — 2026-12-03
 
 - `limitcast report --json` and `--csv` export usage as flat rows (day, tool, project, model, sessions, calls, tokens, API-equivalent dollars) for scripts and spreadsheets. Dollars are `null`, not 0, for a model with no list price, and a cell that starts with `=`, `+`, `-` or `@` is defused for spreadsheets.
 - `limitcast status --line` prints the forecast as one short line for a tmux bar or shell prompt, and `status --watch [--interval S]` redraws it live. `docs/status-bar.md` has tmux, zsh, Raycast and SwiftBar setups. `--line` makes no network request.
