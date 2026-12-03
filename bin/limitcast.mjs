@@ -54,11 +54,12 @@ import {
   undoGrokTrim,
 } from '../src/grok.mjs';
 import { runGuard } from '../src/guard.mjs';
-import { accountForecasts, bindingLine, compactHint, headroom, lastCall, lastCallTokens } from '../src/hints.mjs';
+import { accountForecasts, bindingLine, compactHint, headroom, lastCall, lastCallTokens, lineText } from '../src/hints.mjs';
 import { htmlPage } from '../src/html.mjs';
 import { admitSpawn, clearSpawn } from '../src/inflight.mjs';
 import { insightsReport, insightsShare, periodInsights } from '../src/insights.mjs';
 import { codexHooksPath, doctor, install, installedFeatures, readSettings, settingsPath, uninstall } from '../src/install.mjs';
+import { serve as serveMcp } from '../src/mcp.mjs';
 import { memoryCheck, memoryDir, memoryReport, scanMemory } from '../src/memory.mjs';
 import {
   buildNotifierApp,
@@ -78,9 +79,10 @@ import { advise, getPlan, loadPeaks, PLANS, planPrices, planStats, recordPeaks, 
 import { hostCommand } from '../src/platform.mjs';
 import { costOf, fmtUsd } from '../src/prices.mjs';
 import { deferReceipt, hostSubagentUsage, settleReceipts, stopHost } from '../src/receipts.mjs';
-import { burnReport } from '../src/report.mjs';
+import { burnReport, usageCsv, usageJson, usageRows } from '../src/report.mjs';
 import { loadBlocks, logBlock, resultsReport, resultsShare, resultsStats, weeklyDue, weeklyLine } from '../src/results.mjs';
 import { claudeSamples, readCodex } from '../src/sources.mjs';
+import { getSessionCap, promptSpend, setSessionCap } from '../src/spend.mjs';
 import { countInteractiveSince, latestInteractiveTranscript } from '../src/startup.mjs';
 import { KEEP_MS, load, record, stateDir } from '../src/store.mjs';
 import {
@@ -104,6 +106,7 @@ import { forTerminal } from '../src/term.mjs';
 import { firstFlag, resultTokens, toolKey, toolNotice } from '../src/toolcheck.mjs';
 import { loadLiveStats, loadToolStats, recordToolSize, saveToolStats, toolLimitDecision, toolStats } from '../src/toollimit.mjs';
 import { activityKnown, baseline, contributors, measuredSavings, shareSummary, startupReport, trimReport, UNKNOWN_ACTIVITY } from '../src/trim.mjs';
+import { checkForUpdate, isNewer, lastUpdateCheck, setUpdateCheck, updateCheckEnabled, updateNote, upgradeNote, whatsNew } from '../src/updates.mjs';
 import { claudeRoot, grokRoot, readUsage } from '../src/usage.mjs';
 import { dailyDue, foldEvents, loadValue, saveValue, scanSessions, valuePeriod, valueSection, valueTotals } from '../src/value.mjs';
 import { attribute, hostWhyReport, jobsReport, whyReport, whySessions } from '../src/where.mjs';
@@ -116,6 +119,11 @@ const HELP = `limitcast ${VERSION}: stretch your Claude Code, Codex and Grok pla
   limitcast uninstall                remove it and restore your original status line
   limitcast doctor [--fix]           check the setup (--fix: re-install with this Node, e.g. after a Node upgrade)
   limitcast status [--json]         used, burn rate, runout time, reset, and today's share of each weekly window
+  limitcast mcp                     read-only MCP server so an agent can check its limits (docs/mcp.md)
+  limitcast whatsnew                the release notes since the version you last saw (local, no network)
+  limitcast update-check on|off|now opt in to a daily look at npm for a newer version (off by default)
+  limitcast status --line           one short line for a tmux bar or shell prompt (docs/status-bar.md)
+  limitcast status --watch [--interval S]   redraw every S seconds (default 10)
   limitcast trim [--share]           tokens every session loads before you type, and how much you never use
   limitcast trim --codex             the same for Codex: AGENTS.md size and MCP servers you haven't used
   limitcast trim --grok              the same for Grok: system prompt size and MCP servers you haven't used
@@ -171,6 +179,7 @@ const HELP = `limitcast ${VERSION}: stretch your Claude Code, Codex and Grok pla
                                              run a heavy job once the window has reset
   limitcast results --html [--out FILE]      results, current windows and the burn report as one page
   limitcast report [--days N] [--out FILE]   tokens by tool, day, project, model and session
+  limitcast report --json|--csv [--days N]   the same as rows for scripts and spreadsheets (--out FILE to save)
   limitcast report --why [--days N] [--src claude|codex|grok]
                                              where the new tokens went. Claude (the default) splits tool results;
                                              Codex and Grok split subagents, new input and output, because their
@@ -282,6 +291,9 @@ if (cmd === '_optimize-hook') {
       console.log(JSON.stringify(out));
     }
   }
+} else if (cmd === 'mcp') {
+  // An MCP server over stdio for an agent to read its own limits. Opt-in; stdout carries only protocol messages.
+  await serveMcp();
 } else if (cmd === 'optimize') {
   try {
     const result = runOptimize(args);
@@ -290,10 +302,29 @@ if (cmd === '_optimize-hook') {
     console.error(error instanceof SyntaxError ? 'Invalid optimizer JSON; preserve the file and repair it before retrying.' : error.message);
     process.exitCode = 1;
   }
+} else if (cmd === 'status' && args.includes('--watch')) {
+  // A live view: run `status` again every few seconds, so each frame reads fresh logs and a fresh clock.
+  if (args.includes('--json')) {
+    console.error('--watch redraws the screen; use `status --json` without it, or `status --line` for a one-line frame.');
+    process.exit(1);
+  }
+  const every = Math.max(1, Number(flag('--interval') ?? 10) || 10);
+  const frame = args.filter((a, i) => a !== '--watch' && a !== '--interval' && args[i - 1] !== '--interval');
+  const self = fileURLToPath(import.meta.url);
+  for (;;) {
+    const r = spawnSync(process.execPath, [self, 'status', ...frame], { encoding: 'utf8', windowsHide: true });
+    if (process.stdout.isTTY) process.stdout.write('\x1b[2J\x1b[H');
+    console.log(`limitcast status · ${new Date().toLocaleTimeString([], { hour12: false })} · every ${every}s · Ctrl-C to stop\n`);
+    process.stdout.write(r.stdout ?? '');
+    if (r.stderr) process.stderr.write(r.stderr);
+    await new Promise((resolve) => setTimeout(resolve, every * 1000));
+  }
 } else if (cmd === 'status') {
-  if (grokQuotaEnabled() && grokPresent()) await refreshGrokQuota(now);
+  // `--line` is for a tmux bar or shell prompt, run often: it never refreshes Grok's weekly reading over the network.
+  if (!args.includes('--line') && grokQuotaEnabled() && grokPresent()) await refreshGrokQuota(now);
   const rows = forecastAll(oneClaudeAccount([...load(now - KEEP_MS), ...(await readCodex(now - KEEP_MS)), ...grokSamples(now)]), now);
-  if (args.includes('--json')) console.log(JSON.stringify(rows, null, 2));
+  if (args.includes('--line')) console.log(lineText(rows, clock));
+  else if (args.includes('--json')) console.log(JSON.stringify(rows, null, 2));
   else {
     console.log(rows.length ? table(rows) : 'No data yet. Run `limitcast install`, then send a message in Claude Code, Codex or Grok.');
     const binds = bindingLine(rows, getGrokBudget(), clock);
@@ -311,6 +342,7 @@ if (cmd === '_optimize-hook') {
     if (spend) console.log(spend);
     else if (existsSync(grokRoot()) && !rows.some((f) => f.src === 'grok'))
       console.log('grok: spent $0 in the current windows. Set a cap to forecast runout: limitcast budget grok <usd>');
+    for (const note of [upgradeNote(VERSION), updateNote(VERSION)]) if (note) console.log(`\n${note}`);
   }
 } else if (cmd === 'statusline') {
   const input = readStdin();
@@ -418,6 +450,13 @@ if (cmd === '_optimize-hook') {
   try {
     const hook = JSON.parse(readStdin());
     const path = hook?.transcript_path;
+    // The session's dollar cap comes first: it speaks for the whole session, the cold-cache warning only for this pause.
+    const spend = process.env.LIMITCAST_ALLOW !== '1' ? promptSpend(hook) : null;
+    if (spend) {
+      if (spend.hold) logBlock({ t: now, kind: 'spend', src: 'claude', win: '5h', pct: spend.usd, wall: now, reset: now, sid: hook.session_id });
+      console.log(JSON.stringify(spend.hold ? { decision: 'block', reason: spend.message } : { systemMessage: spend.message }));
+      process.exit(0);
+    }
     const last = process.env.LIMITCAST_ALLOW !== '1' && typeof path === 'string' && existsSync(path) ? lastCall(path) : null;
     const c = coldCost(hook?.prompt, last, now, {
       minutes: Number(process.env.LIMITCAST_CACHE_MINUTES ?? 60),
@@ -683,6 +722,23 @@ if (cmd === '_optimize-hook') {
       console.log('The budget is enforced by the guard: limitcast install --guard (then restart Grok).');
     process.exit(0);
   }
+  if (args[0] === 'session') {
+    const value = args[1];
+    const usd = Number(value);
+    if (value !== undefined && value !== 'off' && !(Number.isFinite(usd) && usd > 0 && usd <= 1_000_000)) {
+      console.log('Usage: limitcast budget session <usd>|off    (a dollar cap per Claude Code session, at API list prices)');
+      process.exit(1);
+    }
+    if (value !== undefined) setSessionCap(value === 'off' ? null : usd);
+    const cap = getSessionCap();
+    console.log(
+      cap
+        ? `Session cap: $${cap.toFixed(2)} per Claude Code session, at API list prices (subagents included). You get a notice at 80%; at the cap your next message is held once (send it again to go ahead) and new subagents are held. Change it: limitcast budget session <usd>`
+        : 'No session dollar cap. For API-billed use, set one: limitcast budget session 5',
+    );
+    if (cap && !installedFeatures().guard) console.log('The cap is enforced by the guard: limitcast install --guard');
+    process.exit(0);
+  }
   if (args[0] === 'type') {
     const type = args[1]?.trim();
     const value = args[2];
@@ -718,7 +774,7 @@ if (cmd === '_optimize-hook') {
   const value = args[1];
   if (args[0] !== 'subagents' || (value !== undefined && value !== 'off' && !(Number(value) > 0 && Number(value) <= 100))) {
     console.log(
-      'Usage: limitcast budget subagents <percent of the 5-hour window, 1-100>|off\n       limitcast budget type <subagent-type> <count per session, 1-100>|off\n       limitcast budget grok <usd>|off\n       limitcast budget today on|off',
+      'Usage: limitcast budget subagents <percent of the 5-hour window, 1-100>|off\n       limitcast budget type <subagent-type> <count per session, 1-100>|off\n       limitcast budget grok <usd>|off\n       limitcast budget session <usd>|off\n       limitcast budget today on|off',
     );
     process.exit(1);
   }
@@ -827,6 +883,7 @@ if (cmd === '_optimize-hook') {
   const mem = memoryCheck(scanMemory(memoryDir()));
   if (mem) checks.push(mem);
   for (const c of checks) console.log(`${c.ok ? '✓' : '✗'} ${c.line}`);
+  for (const note of [upgradeNote(VERSION), updateNote(VERSION)]) if (note) console.log(`\n${note}`);
   process.exit(checks.every((c) => c.ok) ? 0 : 1);
 } else if (cmd === 'grok-usage') {
   const arg = args.find((a) => !a.startsWith('-'));
@@ -861,6 +918,24 @@ if (cmd === '_optimize-hook') {
 } else if (cmd === 'report' || cmd === 'trim') {
   const pro = true;
   const since = now - days() * 86400_000;
+  if (cmd === 'report' && (args.includes('--json') || args.includes('--csv'))) {
+    // Scripts and spreadsheets: flat rows from the local logs. Same period flags as the Markdown report.
+    const asJson = args.includes('--json');
+    if ((asJson && args.includes('--csv')) || args.includes('--why') || args.includes('--jobs')) {
+      console.error('--json and --csv are separate exports (--csv = rows for a spreadsheet); they do not combine with each other, --why or --jobs.');
+      process.exit(1);
+    }
+    const usage = await readUsage(since);
+    const text = asJson ? `${JSON.stringify(usageJson(usage, { since, now }), null, 2)}\n` : usageCsv(usageRows(usage));
+    const to = flag('--out');
+    if (to) {
+      writeFileSync(to, text);
+      console.log(`Wrote ${to}`);
+      process.exit(0);
+    }
+    process.stdout.write(text, () => process.exit(0)); // exit only after a pipe has taken it all
+    await new Promise(() => {});
+  }
   if (cmd === 'trim' && args.includes('--share') && (args[0] === 'keep' || args.includes('--apply') || args.includes('--undo'))) {
     console.error('--share is read-only; run keep, --apply, or --undo separately.');
     process.exit(1);
@@ -1263,6 +1338,40 @@ if (cmd === '_optimize-hook') {
   } catch {
     /* next time */
   }
+  try {
+    await checkForUpdate(); // off unless `limitcast update-check on`; then one request a day
+  } catch {
+    /* next time */
+  }
+} else if (cmd === 'whatsnew') {
+  console.log(whatsNew(VERSION));
+} else if (cmd === 'update-check') {
+  const what = args[0];
+  if (what !== undefined && !['on', 'off', 'now'].includes(what)) {
+    console.log('Usage: limitcast update-check on|off|now');
+    process.exit(1);
+  }
+  if (what === 'on' || what === 'off') setUpdateCheck(what === 'on');
+  if (!updateCheckEnabled()) {
+    console.log(
+      what === 'now'
+        ? 'The update check is off, so nothing was requested. Turn it on: limitcast update-check on'
+        : 'The update check is off (the default): limitcast makes no request to learn about new versions. Turn it on: limitcast update-check on',
+    );
+    process.exit(0);
+  }
+  if (what === 'now') await checkForUpdate({ force: true });
+  const last = lastUpdateCheck();
+  console.log(
+    'The update check is on: once a day limitcast asks registry.npmjs.org for the latest published version (one GET of /limitcast/latest; nothing about you, your usage or your machine is sent). A newer version is mentioned in `limitcast status` and `limitcast doctor`. Turn it off: limitcast update-check off',
+  );
+  if (what === 'on') console.log('The first check runs with the next daily background run, or now: limitcast update-check now');
+  if (what === 'now')
+    console.log(
+      last?.ok
+        ? `Latest published version: ${last.latest}${last.latest && !isNewer(last.latest, VERSION) ? ' (you are up to date)' : ''}`
+        : 'Could not reach the registry; it will try again within the hour.',
+    );
 } else if (['activate', 'deactivate', 'license', 'trial'].includes(cmd)) {
   console.log('limitcast is free and open source under the MIT License. All features are available; no license key, account or trial is required.');
 } else if (cmd === '--version' || cmd === '-v') {

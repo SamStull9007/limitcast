@@ -66,6 +66,32 @@ export function bindingLine(rows, grokCap, clock) {
   return `You'll hit ${name(first)} first (${clock(first.wall ?? first.reset)}).${left}`;
 }
 
+/**
+ * `status --line`: every window on one short line, "5h 42% · 7d 80% ⚠ out Thu 14:00". Claude, then Codex, then Grok.
+ * Windows carry their tool's name once more than one tool has readings, so "5h 7%" is never ambiguous.
+ * @param {ReturnType<typeof forecastAll>} rows
+ * @param {(ms:number)=>string} clock
+ */
+export function lineText(rows, clock) {
+  if (!rows.length) return 'waiting for data';
+  const order = ['claude', 'codex', 'grok'];
+  const multi = new Set(rows.map((f) => f.src)).size > 1;
+  return [...rows]
+    .sort((a, b) => order.indexOf(a.src) - order.indexOf(b.src) || a.win.localeCompare(b.win))
+    .map(
+      (f) =>
+        `${multi ? `${f.src} ` : ''}${f.win} ${f.verdict === 'RESET' ? 0 : Math.round(f.pct)}%` +
+        (f.verdict === 'AT_RISK' && f.wall !== null
+          ? ` ⚠ out ${clock(f.wall)}`
+          : f.verdict === 'NEAR'
+            ? ' ⚠ near limit'
+            : f.verdict === 'HIT'
+              ? ' ⛔ limit hit'
+              : ''),
+    )
+    .join(' · ');
+}
+
 const COMPACT_AT = 150_000; // tokens re-sent per model call worth a /compact
 
 /**

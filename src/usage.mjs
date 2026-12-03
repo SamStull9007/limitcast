@@ -1,12 +1,13 @@
 // @ts-check
 import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, join, sep } from 'node:path';
+import { geminiProjectName, geminiProjects, geminiRoot, geminiUsage } from './gemini.mjs';
 import { stateDir, writeAtomic } from './store.mjs';
 
 /**
  * One model response's token usage.
- * @typedef {{t:number, src:'claude'|'codex'|'grok', session:string, project:string, model:string, sidechain:boolean,
+ * @typedef {{t:number, src:'claude'|'codex'|'grok'|'gemini', session:string, project:string, model:string, sidechain:boolean,
  *   input:number, cacheWrite:number, cacheWrite1h?:number, cacheRead:number, output:number, entry?:string, costUsd?:number}} Usage
  *   entry: how Claude Code was launched (cli, sdk-py, ...); cacheWrite1h: the part of cacheWrite that used the 1-hour cache;
  *   costUsd: dollars the tool itself recorded for this record (Grok's costUsdTicks), preferred over re-pricing it
@@ -228,9 +229,9 @@ function summaryKind(dir) {
 }
 
 /**
- * All usage since `since` from Claude Code, Codex and Grok.
+ * All usage since `since` from Claude Code, Codex, Grok and Gemini CLI.
  * @param {number} since epoch ms
- * @param {{claude?:string, codex?:string, grok?:string}} [roots]
+ * @param {{claude?:string, codex?:string, grok?:string, gemini?:string}} [roots]
  * @param {import('./trim.mjs').Activity} [activity] if given, filled with the skills and MCP servers Claude Code used
  * @returns {Promise<Usage[]>}
  */
@@ -294,6 +295,18 @@ export async function readUsage(since, roots = {}, activity) {
       return { u };
     });
     for (const u of e.u) if (u.t >= since) out.push(u);
+  }
+  // Gemini CLI (reports only). Its chats sit under <root>/tmp/<project>/chats/, and projects.json names the project path.
+  // A caller that names any root is scoping the read (tests, mostly), so Gemini then reads only a root given for it.
+  const geminiDir = roots.gemini ?? (Object.keys(roots).length ? null : geminiRoot());
+  if (geminiDir && existsSync(join(geminiDir, 'tmp'))) {
+    const names = geminiProjects(geminiDir);
+    for (const file of jsonlFiles(join(geminiDir, 'tmp'), since, () => true)) {
+      if (!file.includes(`${sep}chats${sep}`)) continue;
+      const name = geminiProjectName(geminiDir, file);
+      const e = await cached(file, async (f) => ({ u: geminiUsage(readFileSync(f, 'utf8'), names.get(name) ?? name, basename(f, '.jsonl')) }));
+      for (const u of e.u) if (u.t >= since) out.push(u);
+    }
   }
   // Keep entries for files this run didn't need (another period) while they are recent; drop the rest.
   for (const [f, e] of Object.entries(cache)) if (!next[f] && e.m >= Date.now() - CACHE_KEEP_MS && existsSync(f)) next[f] = e;

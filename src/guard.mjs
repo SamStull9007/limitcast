@@ -3,6 +3,7 @@ import { forecastAll, oneClaudeAccount } from './forecast.mjs';
 import { grokSamples } from './grok.mjs';
 import { logBlock } from './results.mjs';
 import { readCodex } from './sources.mjs';
+import { spawnHold } from './spend.mjs';
 import { KEEP_MS, load } from './store.mjs';
 import { budgetMessage, budgetSpent, getBudget, getTodayHold, loadSubagents, pinnedModel, spawnNotice, windowStart } from './subagents.mjs';
 
@@ -156,6 +157,27 @@ export async function runGuard(hook, now, minutes, { preview = false, admit } = 
       }
       if (!preview) return budgetMessage(spent, budget);
     }
+  }
+  // A session past its dollar cap (`budget session`) starts no more subagents until the cap changes.
+  const over = src === 'claude' ? spawnHold(hook.transcript_path) : null;
+  if (over) {
+    try {
+      logBlock({
+        ...(typeof operation === 'string' ? { operation } : {}),
+        t: now,
+        kind: 'spend',
+        src: 'claude',
+        win: '5h',
+        pct: 0,
+        wall: now,
+        reset: now,
+        sid: hook.session_id ?? hook.sessionId,
+        ...(preview ? { shadow: true } : {}),
+      });
+    } catch {
+      /* a failed log must not change the decision */
+    }
+    if (!preview) return over;
   }
   const hold = preview ? null : admit?.();
   if (hold) return hold;

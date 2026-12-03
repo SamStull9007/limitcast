@@ -6,7 +6,7 @@ import { fmtUsd } from './prices.mjs';
 import { stateDir } from './store.mjs';
 
 /** @typedef {import('./forecast.mjs').Sample} Sample */
-/** @typedef {{t:number, src:string, win:string, pct:number, wall:number, reset:number, sid?:string, operation?:string, shadow?:boolean, kind?:string, from?:string, to?:string, type?:string, tokens?:number}} Block  t, wall, reset: epoch ms; shadow: a free install's preview, not acted on; operation: host-supplied tool call ID when available; kind "switch": a subagent moved to Sonnet instead of blocked, "budget": a subagent held over the budget, "cold": a message held after the prompt cache expired (pct: its cost, tokens: context re-sent), "today": a subagent held once today's share of a weekly window was used up (pct: used today); no kind: a forecast block */
+/** @typedef {{t:number, src:string, win:string, pct:number, wall:number, reset:number, sid?:string, operation?:string, shadow?:boolean, kind?:string, from?:string, to?:string, type?:string, tokens?:number}} Block  t, wall, reset: epoch ms; shadow: a free install's preview, not acted on; operation: host-supplied tool call ID when available; kind "switch": a subagent moved to Sonnet instead of blocked, "budget": a subagent held over the budget, "cold": a message held after the prompt cache expired (pct: its cost, tokens: context re-sent), "today": a subagent held once today's share of a weekly window was used up (pct: used today), "spend": a message or subagent held at the session dollar cap (pct: dollars used); no kind: a forecast block */
 
 const JITTER_MS = 120_000; // Codex resets_at drifts by seconds between events
 const NAMES = { claude: 'Claude', codex: 'Codex', grok: 'Grok' };
@@ -152,6 +152,7 @@ export function resultsStats({ now, days, samples, blocks, pro }) {
   const todays = mine.filter((b) => b.kind === 'today').length;
   const duplicates = mine.filter((b) => b.kind === 'duplicate').length;
   const typeCaps = mine.filter((b) => b.kind === 'type').length;
+  const spends = mine.filter((b) => b.kind === 'spend').length;
   const toolLimits = mine.filter((b) => b.kind === 'tool-limit').length;
   const toolCaps = mine.filter((b) => b.kind === 'tool-cap').length;
   return {
@@ -169,6 +170,7 @@ export function resultsStats({ now, days, samples, blocks, pro }) {
     coldNotices,
     duplicates,
     typeCaps,
+    spends,
     toolLimits,
     toolCaps,
   };
@@ -207,6 +209,7 @@ export function weeklyLine(st, savedPerSession, notResent = 0) {
   if (st.defaults) parts.push(`ran ${st.defaults} on their set model`);
   if (st.budgets) parts.push(`held ${st.budgets} over budget`);
   if (st.typeCaps) parts.push(`held ${st.typeCaps} over a per-session type cap`);
+  if (st.spends) parts.push(`held ${st.spends} at the session dollar cap`);
   if (st.todays) parts.push(`held ${st.todays} once today's share was used`);
   if (st.colds) parts.push(`caught ${st.colds} cold-cache message${st.colds === 1 ? '' : 's'}`);
   if (savedPerSession && savedPerSession > 0) parts.push(`starting context ${fmtK(savedPerSession)} tokens smaller`);
@@ -312,6 +315,10 @@ export function resultsReport({ now, days, samples, blocks, pro, saved, value = 
   if (st.duplicates)
     out.push(`Held ${st.duplicates} duplicate subagent${st.duplicates === 1 ? '' : 's'} that repeated a prompt already running in that session.`);
   if (st.typeCaps) out.push(`Held ${st.typeCaps} subagent${st.typeCaps === 1 ? '' : 's'} once that type had reached its per-session cap.`);
+  if (st.spends)
+    out.push(
+      `Held ${st.spends} message${st.spends === 1 ? '' : 's'} or subagent${st.spends === 1 ? '' : 's'} once a session reached its dollar cap (limitcast budget session).`,
+    );
   if (st.todays)
     out.push(
       `${pro ? 'Held' : 'Pro could have held'} ${st.todays} subagent${st.todays === 1 ? '' : 's'} once today's share of a weekly window was used up (limitcast budget today on).`,

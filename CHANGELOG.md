@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- `limitcast report --json` and `--csv` export usage as flat rows (day, tool, project, model, sessions, calls, tokens, API-equivalent dollars) for scripts and spreadsheets. Dollars are `null`, not 0, for a model with no list price, and a cell that starts with `=`, `+`, `-` or `@` is defused for spreadsheets.
+- `limitcast status --line` prints the forecast as one short line for a tmux bar or shell prompt, and `status --watch [--interval S]` redraws it live. `docs/status-bar.md` has tmux, zsh, Raycast and SwiftBar setups. `--line` makes no network request.
+- `limitcast budget session <usd>` caps the API-equivalent dollars of a Claude Code session (its transcript plus its subagents). A notice at 80%; at the cap your next message is held once and new subagents are held until the cap is raised, and again at each whole multiple of it. Applied holds appear in `results`.
+- `limitcast mcp` is an opt-in, read-only MCP server with `limitcast_status` and `limitcast_report`, so an agent can check its own window before it spawns subagents. It is not in the plugins, because tool definitions add to every session's starting context. See `docs/mcp.md`.
+- `limitcast report` now reads Gemini CLI chat logs (token counts by day, project and model). Its dollars show `-` because limitcast has no price for its models, and there is no forecast or guard for it.
+- `limitcast whatsnew` shows the release notes since the version you last saw, from the CHANGELOG.md now shipped in the package; `status` and `doctor` mention it once after an upgrade. No network.
+- `limitcast update-check on|off|now` is an opt-in, off-by-default daily look at npm for a newer version: one GET of `https://registry.npmjs.org/limitcast/latest`, nothing about you or your usage. The README and site privacy text now list it as a fourth optional network feature.
+- Fix: `results`, `report` and `doctor` no longer crash on a symlink to a transcript that no longer exists (Claude Code can leave one under `subagents/`).
+
 ## 0.20.11 — 2026-11-27
 
 - Fix a Windows failure where two limitcast commands running at once could exit with `EPERM` when replacing a settings or state file another process had open. The rename now retries for up to two seconds on Windows and fails at once on other errors.
