@@ -167,15 +167,16 @@ The [optional guard](docs/usage.md#subagent-guard) can hold new subagents when a
 | --- | --- | --- |
 | Main question | Will my window last until reset? | Where did my AI spend go? |
 | Tools covered | Claude Code, Codex, Grok | 42 tools |
-| Runout forecast | Clock time from burn rate, per window | Used percent and reset time per window, plus monthly pace against your plan |
-| Subagent guard | Window-aware, on Claude Code, Codex, and Grok | Per-session dollar caps on Claude Code |
-| Receipts, budgets, and model pinning for subagents | Yes | No equivalent found |
-| Alerts | Desktop, ntfy, Slack and Discord webhooks | No equivalent found |
+| Runout forecast | Clock time from burn rate, per window, in the CLI and status line | Menu bar and Windows tray forecast the runout and alert before it; the CLI shows used percent and reset time |
+| Subagent guard | Window-aware, on Claude Code, Codex, and Grok | Per-session dollar caps and loop stops on Claude Code |
+| Subagent budgets and model pinning | Yes | No equivalent found; subagent cost is reported after the fact |
+| Alerts | Desktop, plus ntfy and Slack or Discord webhooks | Threshold and forecast alerts in the menu bar and tray; no phone or webhook delivery found |
 | Context trimming | `trim`, with apply, undo, and a keep-list | `optimize`, with grades, apply, undo, and a follow-up report |
 | Interfaces | Terminal, status line, local HTML report | Desktop app, menu bar, VS Code extension, web dashboard, MCP server |
 | Spend analytics | Burn report and capacity report | Drill-down by session, branch, and task, model comparison, PR yield, export |
+| Telemetry | None | None in the CLI; the desktop app, menu bar, and Windows tray send an anonymous report, on by default |
 
-Checked on 3 December 2026 against CodeBurn's public README and docs. "No equivalent found" means we did not find the feature there. Limitcast is independent and not affiliated with CodeBurn. For the full, sourced comparison, including where CodeBurn is stronger, read [Limitcast vs CodeBurn](https://limitcast.dev/compare/codeburn/).
+Checked on 3 December 2026 against CodeBurn's README, docs, changelog, and source. Its README FAQ still says it does not predict the runout, but its 0.9.28 changelog says the menu bar and Windows tray do, so this table follows the changelog. "No equivalent found" means we searched its docs and source and found nothing. Limitcast is independent and not affiliated with CodeBurn. For the full, sourced comparison, including where CodeBurn is stronger, read [Limitcast vs CodeBurn](https://limitcast.dev/compare/codeburn/).
 
 <a id="three-tools-one-place-to-understand-usage"></a>
 <a id="subagent-guard"></a>
