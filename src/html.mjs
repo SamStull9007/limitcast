@@ -201,12 +201,12 @@ body.app { background: #101214; color: #edf1f4; font: 14px/1.45 ui-sans-serif, s
 body.app p, body.app li { max-width: none; }
 body.app .shell { display: flex; height: 100%; min-height: 0; overflow: hidden; }
 body.app .side { width: 168px; flex: none; background: #0b0e10; border-right: 1px solid #30363d; padding: 12px 8px 10px; display: flex; flex-direction: column; overflow: auto; }
-body.app .brand { display: flex; align-items: center; gap: 8px; color: #adf26b; font-weight: 700; letter-spacing: -0.03em; font-size: 15px; margin: 2px 8px 18px; }
+body.app .brand { display: flex; align-items: center; gap: 8px; color: #adf26b; font-weight: 700; letter-spacing: -0.03em; font-size: 15px; margin: 4px 8px 8px; padding-bottom: 10px; border-bottom: 1px solid #30363d; }
 body.app .logo { width: 22px; height: 22px; border-radius: 6px; background: #adf26b; color: #15200d; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 800; }
 body.app .nav-label { margin: 10px 8px 4px; color: #a8b2bc; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; }
-body.app .side a { display: block; color: #edf1f4; text-decoration: none; border-radius: 6px; padding: 4px 8px; margin: 0; font-size: 13px; }
-body.app .side a.on { background: #172515; color: #adf26b; }
-body.app .side a:hover { background: #181c21; color: #adf26b; }
+body.app .side a { display: block; color: #c5ced6; text-decoration: none; border-radius: 0 6px 6px 0; padding: 4px 8px; margin: 0; font-size: 13px; }
+body.app .side a.on { background: transparent; color: #adf26b; box-shadow: inset 2px 0 0 #adf26b; }
+body.app .side a:hover { background: #181c21; color: #edf1f4; }
 body.app .side-foot { margin-top: auto; color: #a8b2bc; font-size: 12px; line-height: 1.4; padding: 10px; }
 body.app .stage { flex: 1; min-width: 0; min-height: 0; background: #101214; padding: 12px 14px 12px; overflow: auto; }
 body.app .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
@@ -220,11 +220,12 @@ body.app .rangebar { background: #181c21; border: 1px solid #30363d; border-radi
 body.app .pill { display: inline-block; color: #edf1f4; font-size: 12px; font-weight: 650; padding: 4px 10px 5px; border-bottom: 2px solid #adf26b; }
 body.app .run { color: #c3fa92; font-size: 12px; font-variant-numeric: tabular-nums; }
 body.app .quota { background: #0b0e10; border: 1px solid #30363d; border-radius: 10px; padding: 6px 12px 4px; margin-bottom: 8px; }
-body.app .quota-h, body.app .quota-row { display: grid; grid-template-columns: 132px minmax(72px, 1fr) 76px 92px minmax(200px, 1.15fr); gap: 10px; align-items: center; min-height: 24px; }
+body.app .quota-h, body.app .quota-row { display: grid; grid-template-columns: 132px minmax(72px, 1fr) 76px 92px minmax(200px, 1.15fr); gap: 10px; align-items: center; min-height: 26px; }
+body.app .quota-row { border-top: 1px solid #24282e; }
 body.app .quota-h { color: #a8b2bc; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; min-height: 18px; }
 body.app .quota-consumed { grid-column: 2 / span 2; }
 body.app .quota-name { font-size: 13px; font-weight: 650; }
-body.app .meter { height: 4px; background: #30363d; border-radius: 99px; overflow: hidden; }
+body.app .meter { height: 5px; background: #24282e; border-radius: 99px; overflow: hidden; }
 body.app .meter i { display: block; height: 100%; background: #adf26b; }
 body.app .pct { font-size: 13px; font-variant-numeric: tabular-nums; }
 body.app .quota-left { color: #adf26b; font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; }
@@ -233,7 +234,7 @@ body.app .quota-miss { grid-column: 2 / -1; }
 body.app .metric-row { display: grid; grid-template-columns: 1.2fr 0.95fr 0.72fr 0.95fr 0.9fr; gap: 8px; align-items: stretch; }
 body.app .split { display: grid; grid-template-columns: 0.85fr 1.15fr; gap: 8px; margin-top: 8px; }
 body.app .grid.two { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 8px; margin-top: 8px; }
-body.app .card { background: #181c21; border: 1px solid #30363d; border-radius: 10px; padding: 8px 10px 8px; }
+body.app .card { background: #181c21; border: 1px solid #30363d; border-radius: 10px; padding: 8px 10px 8px; box-shadow: inset 0 1px 0 rgba(237, 241, 244, 0.05); }
 body.app .card-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 body.app .card h2 { font-size: 12px; font-weight: 600; color: #a8b2bc; }
 body.app .mark { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: #adf26b; border: 1px solid #30363d; border-radius: 999px; padding: 3px 7px; background: #101214; }

@@ -31,9 +31,15 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
   var web: WKWebView?
   var watching: DispatchSourceFileSystemObject?
   var refreshing = false
+  var outside: Any?
+  var keys: Any?
 
   func applicationDidFinishLaunching(_ notification: Notification) {
-    item.button?.title = "L"
+    let mark = NSAttributedString(string: "L", attributes: [
+      .font: NSFont.systemFont(ofSize: 13, weight: .bold),
+      .foregroundColor: NSColor(srgbRed: 173.0 / 255, green: 242.0 / 255, blue: 107.0 / 255, alpha: 1)
+    ])
+    item.button?.attributedTitle = mark
     item.button?.toolTip = "limitcast"
     item.button?.target = self
     item.button?.action = #selector(statusClick)
@@ -59,9 +65,42 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
       return
     }
     if panel?.isVisible == true {
-      panel?.orderOut(nil)
+      dismiss()
     } else {
       present()
+    }
+  }
+
+  func dismiss() {
+    panel?.orderOut(nil)
+    if let outside {
+      NSEvent.removeMonitor(outside)
+      self.outside = nil
+    }
+    if let keys {
+      NSEvent.removeMonitor(keys)
+      self.keys = nil
+    }
+  }
+
+  func armOutside() {
+    if outside == nil {
+      outside = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { _ in
+        DispatchQueue.main.async {
+          MainActor.assumeIsolated { PanelApp.shared.dismiss() }
+        }
+      }
+    }
+    if keys == nil {
+      keys = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { event in
+        if event.keyCode == 53 {
+          DispatchQueue.main.async {
+            MainActor.assumeIsolated { PanelApp.shared.dismiss() }
+          }
+          return nil
+        }
+        return event
+      }
     }
   }
 
@@ -70,7 +109,7 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
   @objc func quit() { NSApp.terminate(nil) }
 
   func windowShouldClose(_ sender: NSWindow) -> Bool {
-    sender.orderOut(nil)
+    dismiss()
     return false
   }
 
@@ -91,6 +130,7 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
       web?.loadHTMLString("<p style='font:14px sans-serif;color:#edf1f4'>Reading this computer.</p>", baseURL: nil)
     }
     startRefresh(config)
+    armOutside()
   }
 
   func ensurePanel(_ frame: NSRect) -> NSPanel {
@@ -106,7 +146,7 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     window.titlebarAppearsTransparent = true
     window.isFloatingPanel = true
     window.level = .popUpMenu
-    window.hidesOnDeactivate = false
+    window.hidesOnDeactivate = true
     window.isMovableByWindowBackground = true
     window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
     window.backgroundColor = NSColor(srgbRed: 16.0 / 255, green: 18.0 / 255, blue: 20.0 / 255, alpha: 1)
@@ -115,6 +155,11 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     window.delegate = self
     window.standardWindowButton(.miniaturizeButton)?.isHidden = true
     window.standardWindowButton(.zoomButton)?.isHidden = true
+    window.contentView?.wantsLayer = true
+    window.contentView?.layer?.cornerRadius = 16
+    window.contentView?.layer?.masksToBounds = true
+    window.contentView?.layer?.borderWidth = 1
+    window.contentView?.layer?.borderColor = NSColor(srgbRed: 48.0 / 255, green: 54.0 / 255, blue: 61.0 / 255, alpha: 1).cgColor
     let config = WKWebViewConfiguration()
     config.defaultWebpagePreferences.allowsContentJavaScript = false
     let view = WKWebView(frame: window.contentView?.bounds ?? frame, configuration: config)
@@ -288,7 +333,7 @@ export function startPanel({
     return 1;
   }
   openPanel(launch);
-  log('limitcast is in the menu bar. The dashboard opens at the top of the screen. Click L to show or hide it. Nothing is uploaded.');
+  log('limitcast is in the menu bar. Click L to show or hide the dashboard. Click outside it to hide it. Nothing is uploaded.');
   return 0;
 }
 
