@@ -40,6 +40,7 @@ import {
   grokPresent,
   grokQuotaDue,
   grokQuotaEnabled,
+  grokQuotaSamples,
   grokSamples,
   grokServers,
   grokSessionLine,
@@ -1185,6 +1186,15 @@ if (cmd === '_optimize-hook') {
   else if (args.includes('--html')) {
     // Overview first, then results, the current windows and the burn report. One file, no network.
     const rows = forecastAll(oneClaudeAccount([...load(now - KEEP_MS), ...(await readCodex(now - KEEP_MS)), ...grokSamples(now)]), now);
+    const quotaReadings = grokQuotaSamples(now);
+    const grokCap = quotaReadings.length === 0 && (getGrokBudget()?.['7d'] ?? 0) > 0;
+    let grokNote = '';
+    if (!rows.some((f) => f.src === 'grok' && f.win === '7d')) {
+      const gq = grokQuotaEnabled() ? readGrokQuota() : null;
+      if (gq && !gq.ok) grokNote = `weekly usage unavailable (${gq.error ?? 'no reading yet'})`;
+      else if (gq?.label && gq.label !== 'Weekly' && Number.isFinite(gq.pct))
+        grokNote = `plan reports ${gq.label.toLowerCase()} usage, ${Math.round(gq.pct)}% used. Not a weekly window.`;
+    }
     const burn = burnReport(
       usage.filter((u) => u.t >= since),
       { since, now },
@@ -1218,6 +1228,7 @@ if (cmd === '_optimize-hook') {
         stripBlocks: loadBlocks(stripStart(now)),
         hasReadings: Boolean(totals.since) || samples.length > 0,
       }),
+      { rows, grokCap, grokNote },
     );
     writeFileSync(out, htmlPage(md, { title: 'What Limitcast measured', generated: new Date(now).toLocaleString(), overview }));
     console.log(`Wrote ${out}`);

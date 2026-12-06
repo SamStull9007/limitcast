@@ -1,6 +1,6 @@
 # Keep the forecast in view
 
-`limitcast panel` puts the local dashboard at the top of the screen, from an L in the macOS menu bar. It reads the same file as `results --html` and makes no network request.
+`limitcast panel` puts the local dashboard at the top of the screen, from an L in the macOS menu bar. It reads the same file as `results --html` and makes no network request. That page leads with Claude's 5-hour window and the weekly window for Claude, Codex and Grok: percent used, percent left, reset and pace. A window with no local reading says so.
 
 `limitcast status` is a snapshot. These ways keep the one-line forecast on screen, without anything leaving your machine.
 

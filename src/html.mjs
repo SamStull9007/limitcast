@@ -200,69 +200,78 @@ footer { margin-top: 48px; color: var(--muted); font-size: 0.9rem; }
 body.app { background: #101214; color: #edf1f4; font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
 body.app p, body.app li { max-width: none; }
 body.app .shell { display: flex; min-height: 100vh; }
-body.app .side { width: 228px; flex: none; background: #0b0e10; border-right: 1px solid #30363d; padding: 18px 12px 16px; position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; }
+body.app .side { width: 168px; flex: none; background: #0b0e10; border-right: 1px solid #30363d; padding: 12px 8px 10px; position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; }
 body.app .brand { display: flex; align-items: center; gap: 8px; color: #adf26b; font-weight: 700; letter-spacing: -0.03em; font-size: 15px; margin: 2px 8px 18px; }
 body.app .logo { width: 22px; height: 22px; border-radius: 6px; background: #adf26b; color: #15200d; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 800; }
-body.app .nav-label { margin: 16px 10px 6px; color: #a8b2bc; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; }
-body.app .side a { display: block; color: #edf1f4; text-decoration: none; border-radius: 8px; padding: 8px 10px; margin: 1px 0; }
+body.app .nav-label { margin: 10px 8px 4px; color: #a8b2bc; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; }
+body.app .side a { display: block; color: #edf1f4; text-decoration: none; border-radius: 6px; padding: 4px 8px; margin: 0; font-size: 13px; }
 body.app .side a.on { background: #172515; color: #adf26b; }
 body.app .side a:hover { background: #181c21; color: #adf26b; }
 body.app .side-foot { margin-top: auto; color: #a8b2bc; font-size: 12px; line-height: 1.4; padding: 10px; }
-body.app .stage { flex: 1; min-width: 0; background: #101214; padding: 26px 28px 72px; }
-body.app .top { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 18px; }
+body.app .stage { flex: 1; min-width: 0; background: #101214; padding: 12px 14px 28px; }
+body.app .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
+body.app .top-title { display: flex; align-items: baseline; gap: 10px; }
 body.app .kicker { margin: 0 0 2px; color: #a8b2bc; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
-body.app h1 { margin: 0; border: 0; padding: 0; font-size: 32px; font-weight: 650; letter-spacing: -0.04em; line-height: 1.05; }
+body.app h1 { margin: 0; border: 0; padding: 0; font-size: 22px; font-weight: 650; letter-spacing: -0.04em; line-height: 1.1; }
 body.app h2 { margin: 0; border: 0; padding: 0; color: #edf1f4; }
-body.app .when { margin: 8px 0 0; color: #a8b2bc; font-size: 13px; }
-body.app .top-side { display: flex; align-items: center; gap: 12px; }
-body.app .rangebar { background: #181c21; border: 1px solid #30363d; border-radius: 8px; padding: 4px 4px 0; }
-body.app .pill { display: inline-block; color: #edf1f4; font-size: 13px; font-weight: 650; padding: 6px 12px 8px; border-bottom: 2px solid #adf26b; }
-body.app .run { color: #c3fa92; font-size: 13px; font-variant-numeric: tabular-nums; }
-body.app .hero-row { display: grid; grid-template-columns: minmax(260px, 0.92fr) minmax(420px, 1.5fr) minmax(210px, 0.7fr); gap: 14px; align-items: stretch; }
-body.app .mid-row { display: grid; grid-template-columns: 1.15fr 1fr 0.9fr; gap: 14px; margin-top: 14px; }
-body.app .grid.two { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 14px; margin-top: 14px; }
-body.app .card { background: #181c21; border: 1px solid #30363d; border-radius: 12px; padding: 16px 16px 14px; }
-body.app .hero-row .card { min-height: 268px; }
+body.app .when { margin: 0; color: #a8b2bc; font-size: 13px; }
+body.app .top-side { display: flex; align-items: center; gap: 10px; }
+body.app .rangebar { background: #181c21; border: 1px solid #30363d; border-radius: 8px; padding: 2px 2px 0; }
+body.app .pill { display: inline-block; color: #edf1f4; font-size: 12px; font-weight: 650; padding: 4px 10px 5px; border-bottom: 2px solid #adf26b; }
+body.app .run { color: #c3fa92; font-size: 12px; font-variant-numeric: tabular-nums; }
+body.app .quota { background: #0b0e10; border: 1px solid #30363d; border-radius: 10px; padding: 6px 12px 4px; margin-bottom: 8px; }
+body.app .quota-h, body.app .quota-row { display: grid; grid-template-columns: 132px minmax(72px, 1fr) 76px 92px minmax(200px, 1.15fr); gap: 10px; align-items: center; min-height: 24px; }
+body.app .quota-h { color: #a8b2bc; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; min-height: 18px; }
+body.app .quota-consumed { grid-column: 2 / span 2; }
+body.app .quota-name { font-size: 13px; font-weight: 650; }
+body.app .meter { height: 4px; background: #30363d; border-radius: 99px; overflow: hidden; }
+body.app .meter i { display: block; height: 100%; background: #adf26b; }
+body.app .pct { font-size: 13px; font-variant-numeric: tabular-nums; }
+body.app .quota-left { color: #adf26b; font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; }
+body.app .quota-note, body.app .quota-miss { color: #a8b2bc; font-size: 12px; }
+body.app .quota-miss { grid-column: 2 / -1; }
+body.app .metric-row { display: grid; grid-template-columns: 1.2fr 0.95fr 0.72fr 0.95fr 0.9fr; gap: 8px; align-items: stretch; }
+body.app .split { display: grid; grid-template-columns: 0.85fr 1.15fr; gap: 8px; margin-top: 8px; }
+body.app .grid.two { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 8px; margin-top: 8px; }
+body.app .card { background: #181c21; border: 1px solid #30363d; border-radius: 10px; padding: 8px 10px 8px; }
 body.app .card-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-body.app .card h2 { font-size: 13px; font-weight: 600; color: #a8b2bc; }
+body.app .card h2 { font-size: 12px; font-weight: 600; color: #a8b2bc; }
 body.app .mark { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: #adf26b; border: 1px solid #30363d; border-radius: 999px; padding: 3px 7px; background: #101214; }
-body.app .stat { font-size: 52px; font-weight: 640; letter-spacing: -0.05em; line-height: 0.95; margin: 16px 0 8px; color: #edf1f4; }
-body.app .stat.fit { font-size: 30px; line-height: 1.1; }
-body.app .sub { color: #edf1f4; font-size: 13px; margin: 0 0 12px; }
-body.app .fine, body.app .legacy { color: #a8b2bc; font-size: 12px; line-height: 1.45; }
-body.app .hero { display: flex; flex-direction: column; }
-body.app .hero .fine { margin-top: auto; }
-body.app .cmp { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 4px 0 12px; padding-top: 10px; border-top: 1px solid #30363d; }
-body.app .cmp span { display: block; color: #a8b2bc; font-size: 11px; }
-body.app .cmp strong { display: block; margin-top: 2px; color: #edf1f4; font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
+body.app .stat { font-size: 26px; font-weight: 640; letter-spacing: -0.04em; line-height: 1; margin: 4px 0 2px; color: #edf1f4; }
+body.app .stat.fit { font-size: 18px; line-height: 1.15; }
+body.app .sub { color: #edf1f4; font-size: 12px; margin: 0 0 4px; }
+body.app .fine, body.app .legacy { color: #a8b2bc; font-size: 11px; line-height: 1.35; margin: 4px 0 0; }
+body.app .cmp { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 4px 0 2px; padding-top: 4px; border-top: 1px solid #30363d; }
+body.app .cmp span { display: block; color: #a8b2bc; font-size: 10px; }
+body.app .cmp strong { display: block; margin-top: 1px; color: #edf1f4; font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
 body.app .heat { height: 100%; display: flex; flex-direction: column; justify-content: center; }
 body.app .heat-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 body.app .heat-count { margin: 0; color: #adf26b; font-size: 13px; font-variant-numeric: tabular-nums; }
-body.app .heat-count strong { color: #adf26b; font-size: 28px; font-weight: 650; letter-spacing: -0.04em; margin-right: 4px; }
-body.app .heat-scroll { overflow-x: auto; margin-top: 12px; }
+body.app .heat-count strong { color: #adf26b; font-size: 18px; font-weight: 650; letter-spacing: -0.04em; margin-right: 4px; }
+body.app .heat-scroll { overflow-x: auto; margin-top: 6px; }
 body.app .heat-plot { width: max-content; margin-inline: auto; }
-body.app .heat-months { display: grid; grid-auto-flow: column; grid-auto-columns: 15px; gap: 3px; height: 14px; margin: 0 0 4px 30px; color: #a8b2bc; font-size: 10px; }
+body.app .heat-months { display: grid; grid-auto-flow: column; grid-auto-columns: 11px; gap: 2px; height: 12px; margin: 0 0 2px 24px; color: #a8b2bc; font-size: 9px; }
 body.app .heat-months span { white-space: nowrap; overflow: visible; }
-body.app .heat-body { display: flex; gap: 6px; align-items: start; }
-body.app .dows { display: grid; grid-template-rows: repeat(7, 15px); gap: 3px; width: 24px; color: #a8b2bc; font-size: 10px; line-height: 15px; }
-body.app .cells { display: grid; grid-template-rows: repeat(7, 15px); grid-auto-flow: column; grid-auto-columns: 15px; gap: 3px; }
-body.app .sq { width: 15px; height: 15px; border-radius: 3px; background: #24282e; display: block; }
+body.app .heat-body { display: flex; gap: 4px; align-items: start; }
+body.app .dows { display: grid; grid-template-rows: repeat(7, 11px); gap: 2px; width: 20px; color: #a8b2bc; font-size: 9px; line-height: 11px; }
+body.app .cells { display: grid; grid-template-rows: repeat(7, 11px); grid-auto-flow: column; grid-auto-columns: 11px; gap: 2px; }
+body.app .sq { width: 11px; height: 11px; border-radius: 2px; background: #24282e; display: block; }
 body.app .sq.lv1 { background: #1e3320; }
 body.app .sq.lv2 { background: #3d6b28; }
 body.app .sq.lv3 { background: #7dba4a; }
 body.app .sq.lv4 { background: #adf26b; }
 body.app .ring-card { text-align: center; }
-body.app .ring-wrap { position: relative; width: 168px; height: 168px; margin: 18px auto 8px; }
-body.app .ring { width: 168px; height: 168px; display: block; }
-body.app .ring-mid { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 28px; font-weight: 650; letter-spacing: -0.04em; }
-body.app .spark { width: 100%; height: 64px; display: block; margin: 4px 0 8px; }
-body.app .chart-card { margin-top: 14px; }
-body.app .area { width: 100%; height: 240px; display: block; }
-body.app .card table { min-width: 0; font-size: 12.5px; }
+body.app .ring-wrap { position: relative; width: 78px; height: 78px; margin: 2px auto 0; }
+body.app .ring { width: 78px; height: 78px; display: block; }
+body.app .ring-mid { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 650; letter-spacing: -0.03em; }
+body.app .spark { width: 100%; height: 36px; display: block; margin: 2px 0 0; }
+body.app .area { width: 100%; height: 128px; display: block; }
+body.app .card table { min-width: 0; font-size: 12px; }
+body.app .card th, body.app .card td { padding: 3px 6px; }
 body.app .card th { font-size: 10px; }
-body.app .report { margin-top: 28px; background: transparent; border: 0; padding: 0; }
-body.app .report-head { margin-bottom: 14px; }
-body.app .report-grid { display: grid; gap: 14px; }
+body.app .report { margin-top: 14px; background: transparent; border: 0; padding: 0; }
+body.app .report-head { margin-bottom: 8px; }
+body.app .report-grid { display: grid; gap: 8px; }
 body.app .report-kicker { margin: 10px 0 0; color: #a8b2bc; font-size: 12px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; }
 body.app .report-card h1, body.app .report-card h2, body.app .report-card h3 { font-size: 16px; font-weight: 650; margin: 0 0 10px; border: 0; padding: 0; color: #edf1f4; }
 body.app .report-card p, body.app .report-card li { max-width: 68ch; color: #c5ced6; font-size: 13.5px; }
@@ -276,15 +285,16 @@ body.app strong { color: #adf26b; }
 @media (max-width: 1100px) {
   body.app .shell { display: block; }
   body.app .side { position: relative; width: auto; height: auto; }
-  body.app .hero-row, body.app .mid-row, body.app .grid.two { grid-template-columns: 1fr; }
-  body.app .stat { font-size: 42px; }
+  body.app .metric-row, body.app .split, body.app .grid.two, body.app .quota-h, body.app .quota-row { grid-template-columns: 1fr; }
+  body.app .quota-consumed, body.app .quota-miss { grid-column: auto; }
+  body.app .stat { font-size: 24px; }
 }
 </style>
 </head>
 <body${overview ? ' class="app"' : ''}>
 ${
   overview
-    ? `<div class="shell"><aside class="side"><p class="brand"><span class="logo" aria-hidden="true">L</span>limitcast</p><p class="nav-label">Overview</p><a class="on" href="#overview">Overview</a><p class="nav-label">Measured</p><a href="#context">Context</a><a href="#forecast">Forecast</a><a href="#guard">Guard</a><a href="#use">Recorded use</a><a href="#report">Readings</a><p class="side-foot">On this computer. Nothing is uploaded.</p></aside><div class="stage">${overview}<section class="report" id="report"><header class="report-head"><p class="kicker">Readings</p><h2>Behind the overview</h2></header>${panelize(mdToHtml(md))}<footer>Generated by limitcast on ${esc(generated)} from data on this computer. https://limitcast.dev</footer></section></div></div>`
+    ? `<div class="shell"><aside class="side"><p class="brand"><span class="logo" aria-hidden="true">L</span>limitcast</p><p class="nav-label">Windows</p><a href="#windows">Limits</a><p class="nav-label">Measured</p><a class="on" href="#overview">Overview</a><a href="#context">Context</a><a href="#forecast">Forecast</a><a href="#guard">Guard</a><a href="#use">Recorded use</a><a href="#report">Readings</a><p class="side-foot">On this computer. Nothing is uploaded.</p></aside><div class="stage">${overview}<section class="report" id="report"><header class="report-head"><p class="kicker">Readings</p><h2>Behind the overview</h2></header>${panelize(mdToHtml(md))}<footer>Generated by limitcast on ${esc(generated)} from data on this computer. https://limitcast.dev</footer></section></div></div>`
     : `<main>${mdToHtml(md)}<footer>Generated by limitcast on ${esc(generated)} from data on this computer. https://limitcast.dev</footer></main>`
 }
 </body>

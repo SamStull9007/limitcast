@@ -3,7 +3,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { overviewHtml, overviewModel, stripStart } from '../src/dashboard.mjs';
+import { limitsHtml, overviewHtml, overviewModel, stripStart } from '../src/dashboard.mjs';
 import { htmlPage } from '../src/html.mjs';
 
 const isolated = mkdtempSync(join(tmpdir(), 'lc-dash-'));
@@ -217,6 +217,58 @@ test('the app report is cards and charts in the site green', () => {
   assert.match(compared, />Projects\/demo51-mcp</);
   assert.doesNotMatch(compared, /Documents/);
   assert.match(compared, /…n{5,}/);
+});
+
+test('windows use forecast rows and leave a missing provider blank', () => {
+  const reset = new Date(2026, 5, 21, 16, 10).getTime();
+  const wall = new Date(2026, 5, 18, 9, 5).getTime();
+  const html = limitsHtml(
+    [
+      { src: 'claude', win: '5h', pct: 0.2, reset, verdict: 'OK' },
+      { src: 'claude', win: '7d', pct: 12.4, reset, verdict: 'OK' },
+      { src: 'grok', win: '7d', pct: 40, reset, verdict: 'AT_RISK', wall },
+    ],
+    { grokCap: true, grokNote: 'should not replace a real row' },
+  );
+  assert.match(html, /Claude · 5h/);
+  assert.match(html, /0% used/);
+  assert.match(html, /100% left/);
+  assert.match(html, /Claude · week/);
+  assert.match(html, /12% used/);
+  assert.match(html, /88% left/);
+  assert.match(html, /on pace/);
+  assert.match(html, /Codex · week/);
+  assert.match(html, /No current reading/);
+  assert.match(html, /Grok · week/);
+  assert.match(html, /AT RISK/);
+  assert.match(html, /local spending budget/);
+  assert.doesNotMatch(html, /should not replace a real row/);
+  assert.doesNotMatch(html, /tokens saved/);
+  assert.doesNotMatch(html, /http/);
+  const codex = html.slice(html.indexOf('Codex · week'), html.indexOf('Grok · week'));
+  assert.match(codex, /No current reading/);
+  assert.doesNotMatch(codex, /% used/);
+});
+
+test('a Grok plan that is not weekly is named instead of a made-up percent', () => {
+  const html = overviewHtml(
+    overviewModel({
+      now,
+      days: 7,
+      value,
+      totals,
+      start: { first: 40_000, last: 36_000 },
+      insight,
+      stripBlocks: [],
+      hasReadings: true,
+    }),
+    { rows: [], grokNote: 'plan reports monthly usage, 10% used. Not a weekly window.' },
+  );
+  assert.match(html, /Not a weekly window/);
+  assert.match(html, /id="windows"/);
+  const grok = html.slice(html.indexOf('Grok · week'), html.indexOf('</section>', html.indexOf('id="windows"')));
+  assert.match(grok, /Not a weekly window/);
+  assert.doesNotMatch(grok, /class="pct"/);
 });
 
 test('the page puts the overview above the report inside the app shell', () => {

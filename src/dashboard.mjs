@@ -110,7 +110,7 @@ function spark(points) {
   if (points.length < 2) return '';
   const max = Math.max(1, ...points);
   const w = 240;
-  const h = 64;
+  const h = 40;
   const step = (w - 6) / (points.length - 1);
   const line = points
     .map((v, i) => {
@@ -164,8 +164,8 @@ function areaChart(strip) {
   const peak = Math.max(0, ...strip.map((d) => d.tokens));
   const max = Math.max(1, peak);
   const w = 860;
-  const h = 220;
-  const pad = 18;
+  const h = 128;
+  const pad = 14;
   const step = (w - pad * 2) / Math.max(1, strip.length - 1);
   const yOf = (/** @type {number} */ v) => h - pad - (v / max) * (h - pad * 2);
   const pts = strip.map((d, i) => [pad + i * step, yOf(d.tokens)]);
@@ -197,13 +197,11 @@ function contextCard(model) {
       'context',
     );
   }
-  const rest = totals.sessions - totals.contributed;
-  const who = `${totals.contributed} of ${totals.sessions} sessions started below that first snapshot${rest > 0 ? `; the other ${rest} were the same size or larger` : ''}.`;
   const calls = insight.context.calls;
-  const sub = `${calls} call${calls === 1 ? '' : 's'} in this period · ${totals.sessions} session${totals.sessions === 1 ? '' : 's'}`;
+  const sub = `${calls} call${calls === 1 ? '' : 's'} · ${totals.sessions} session${totals.sessions === 1 ? '' : 's'}`;
   const yesterday = strip.length > 1 ? fmtBig(strip[strip.length - 2].tokens) : '0';
   const prev = insight.previousContext === null ? 'unavailable' : fmtBig(insight.previousContext);
-  return `<article class="card hero" id="context"><header class="card-h"><h2>Context not re-sent</h2><span class="mark">Estimated</span></header><p class="stat">${esc(fmtBig(totals.tokens))}</p><p class="sub">${esc(sub)}</p><div class="cmp"><div><span>Yesterday</span><strong>${esc(yesterday)}</strong></div><div><span>This period</span><strong>${esc(fmtBig(insight.context.tokens))}</strong></div><div><span>Previous period</span><strong>${esc(prev)}</strong></div></div><p class="fine">${esc(who)} Estimated from characters / 4. Most would have been cached input. Project or manual configuration changes can also change this baseline. This is not a causal measurement.</p>${start ? '' : '<p class="fine">Run <code>limitcast trim</code> once to record the controllable starting context.</p>'}</article>`;
+  return `<article class="card metric" id="context"><header class="card-h"><h2>Context not re-sent</h2><span class="mark">Estimated</span></header><p class="stat">${esc(fmtBig(totals.tokens))}</p><p class="sub">${esc(sub)}</p><div class="cmp"><div><span>Yesterday</span><strong>${esc(yesterday)}</strong></div><div><span>Period</span><strong>${esc(fmtBig(insight.context.tokens))}</strong></div><div><span>Prior</span><strong>${esc(prev)}</strong></div></div><p class="fine">Estimated from characters / 4. This is not a causal measurement.</p>${start ? '' : '<p class="fine">Run <code>limitcast trim</code> once to record the controllable starting context.</p>'}</article>`;
 }
 
 /** @param {ReturnType<typeof overviewModel>} model */
@@ -214,7 +212,7 @@ function periodCard(model) {
     insight.previousContext === null
       ? '<p class="fine">Previous-period comparison: unavailable until two complete periods have been observed.</p>'
       : `<p class="fine">Previous equal period: estimated ${esc(fmtBig(insight.previousContext))} context tokens not re-sent.</p>`;
-  return `<article class="card"><header class="card-h"><h2>This period</h2></header><p class="stat">${esc(fmtBig(insight.context.tokens))}</p><p class="sub">${esc(label)} · ${esc(String(insight.context.calls))} calls</p>${spark(strip.slice(-days).map((d) => d.tokens))}${prev}</article>`;
+  return `<article class="card metric"><header class="card-h"><h2>This period</h2></header><p class="stat">${esc(fmtBig(insight.context.tokens))}</p><p class="sub">${esc(label)} · ${esc(String(insight.context.calls))} calls</p>${spark(strip.slice(-days).map((d) => d.tokens))}${prev}</article>`;
 }
 
 /** @param {ReturnType<typeof overviewModel>} model */
@@ -224,10 +222,10 @@ function ringCard(model) {
     const pct = totals.windowPct < 1 ? totals.windowPct.toFixed(2) : totals.windowPct.toFixed(1);
     const fresh = fmtBig(Math.round(1e6 / totals.calib.fresh));
     const read = fmtBig(Math.round(1e6 / totals.calib.read));
-    return `<article class="card ring-card"><header class="card-h"><h2>Window share</h2></header><div class="ring-wrap">${ring(Number(pct))}<div class="ring-mid"><strong>${esc(pct)}%</strong></div></div><p class="fine">Estimated share of a 5-hour window. 1% is about ${esc(fresh)} new tokens or ${esc(read)} cached ones. Cached context is cheap.</p></article>`;
+    return `<article class="card metric ring-card"><header class="card-h"><h2>Window share</h2></header><div class="ring-wrap">${ring(Number(pct))}<div class="ring-mid"><strong>${esc(pct)}%</strong></div></div><p class="fine">Estimated share of a 5-hour window. 1% is about ${esc(fresh)} new tokens or ${esc(read)} cached ones.</p></article>`;
   }
   const pct = totals.sessions ? Math.round((totals.contributed / totals.sessions) * 100) : 0;
-  return `<article class="card ring-card"><header class="card-h"><h2>Sessions smaller</h2></header><div class="ring-wrap">${ring(pct)}<div class="ring-mid"><strong>${pct}%</strong></div></div><p class="fine">${esc(String(totals.contributed))} of ${esc(String(totals.sessions))} sessions started below the first snapshot.</p></article>`;
+  return `<article class="card metric ring-card"><header class="card-h"><h2>Sessions smaller</h2></header><div class="ring-wrap">${ring(pct)}<div class="ring-mid"><strong>${pct}%</strong></div></div><p class="fine">${esc(String(totals.contributed))} of ${esc(String(totals.sessions))} sessions started below the first snapshot.</p></article>`;
 }
 
 /** @param {ReturnType<typeof overviewModel>} model */
@@ -241,7 +239,7 @@ function startCard(model) {
   return card(
     'Starting context you control',
     'Measured',
-    `<p class="stat fit">${esc(`~${fmtBig(from)} to ~${fmtBig(to)}`)}</p><p>The part of your starting context you control went from ~${esc(fmtBig(from))} to ~${esc(fmtBig(to))} tokens (${esc(change)}). This series can rise while the estimate stays positive.</p>`,
+    `<p class="stat fit">${esc(`~${fmtBig(from)} to ~${fmtBig(to)}`)}</p><p class="fine">Controllable start, ${esc(change)}. This series can rise while the estimate stays positive.</p>`,
   );
 }
 
@@ -255,7 +253,7 @@ function forecastCard(model) {
   return card(
     'Forecast before the limit',
     'Measured',
-    `<p class="stat">${esc(`${leads.length} of ${totals.watched}`)}</p><p>Forecast risk before ${esc(String(leads.length))} of the ${esc(String(totals.watched))} limits it watched you approach${esc(ahead)}. ${esc(String(totals.hits))} limits reached in all. Replayed from recorded readings, not proof a notification was delivered.</p>`,
+    `<p class="stat">${esc(`${leads.length} of ${totals.watched}`)}</p><p class="fine">Forecast risk before ${esc(String(leads.length))} of ${esc(String(totals.watched))} limits${esc(ahead)}. ${esc(String(totals.hits))} reached. Replayed from recorded readings.</p>`,
     'forecast',
   );
 }
@@ -271,7 +269,7 @@ function guardCard(model) {
   return card(
     'What the guard did',
     'Counted only',
-    `<p>Applied and historical preview during ${esc(window)}.</p><div class="table"><table><thead><tr><th>Protection event</th><th class="num">Applied</th><th class="num">Historical preview</th></tr></thead><tbody>${rows}</tbody></table></div><p>Holds and warnings are not measured saved tokens or proven prevented interruptions.</p>`,
+    `<p class="fine">Applied and preview, ${esc(window)}.</p><div class="table"><table><thead><tr><th>Event</th><th class="num">Applied</th><th class="num">Preview</th></tr></thead><tbody>${rows}</tbody></table></div><p class="fine">Holds and warnings are not measured saved tokens or proven prevented interruptions.</p>`,
     'guard',
   );
 }
@@ -300,6 +298,65 @@ function hiddenDays(model) {
   return `<table class="day-table"><thead><tr><th>Date</th><th>Estimated tokens</th><th>Applied events</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
+/** Windows the Ghostty footer already shows from these same forecast rows. */
+const LIMIT_ROWS = [
+  ['claude', '5h', 'Claude · 5h'],
+  ['claude', '7d', 'Claude · week'],
+  ['codex', '7d', 'Codex · week'],
+  ['grok', '7d', 'Grok · week'],
+];
+
+/** @param {number} ms */
+function clockShort(ms) {
+  const d = new Date(ms);
+  const day = d.toLocaleDateString('en', { weekday: 'short' });
+  const hm = d.toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', hour12: false });
+  return `${day} ${hm}`;
+}
+
+/**
+ * @param {{src?:string, win?:string, pct?:number, reset?:number, verdict?:string, wall?:number|null}|undefined} row
+ * @param {string} label
+ * @param {boolean} cap Grok percent is spend against a local dollar cap, not the weekly plan reading
+ * @param {string} missing
+ */
+function quotaRow(row, label, cap, missing) {
+  const name = `<span class="quota-name">${esc(label)}</span>`;
+  if (!row || !Number.isFinite(row.pct)) {
+    const why = missing || 'No current reading';
+    return `<div class="quota-row is-empty">${name}<span class="quota-miss">${esc(why)}</span></div>`;
+  }
+  const used = Math.round(Math.max(0, Math.min(100, row.pct)));
+  const left = Math.max(0, 100 - used);
+  const reset = Number.isFinite(row.reset) ? `resets ${clockShort(row.reset)}` : 'reset unavailable';
+  let note = `${reset} · on pace`;
+  if (row.verdict === 'RESET') note = Number.isFinite(row.reset) ? `resets ${clockShort(row.reset)} · window reset` : 'window reset';
+  else if (row.verdict === 'HIT') note = `limit reached · ${reset}`;
+  else if (row.verdict === 'NEAR') note = `near limit · ${reset}`;
+  else if (row.verdict === 'AT_RISK' && Number.isFinite(row.wall)) note = `AT RISK · out ${clockShort(/** @type {number} */ (row.wall))} · ${reset}`;
+  else if (row.verdict === 'AT_RISK') note = `AT RISK · ${reset}`;
+  if (cap && row.verdict !== 'RESET') note = `${note} · local spending budget`;
+  return `<div class="quota-row">${name}<span class="meter" aria-hidden="true"><i style="width:${used}%"></i></span><span class="pct">${used}% used</span><span class="quota-left">${left}% left</span><span class="quota-note">${esc(note)}</span></div>`;
+}
+
+/**
+ * Claude's 5-hour window plus the weekly window for Claude, Codex and Grok.
+ * A missing reading stays blank. Nothing here is a saved-token or dollar total.
+ * @param {{src?:string, win?:string, pct?:number, reset?:number, verdict?:string, wall?:number|null}[]} rows
+ * @param {{grokCap?:boolean, grokNote?:string}} [opt]
+ */
+export function limitsHtml(rows, { grokCap = false, grokNote = '' } = {}) {
+  const list = Array.isArray(rows) ? rows : [];
+  const head =
+    '<div class="quota-h"><span>Quota window</span><span class="quota-consumed">Consumed</span><span>Remaining</span><span>Reset / runway</span></div>';
+  const body = LIMIT_ROWS.map(([src, win, label]) => {
+    const row = list.find((r) => r?.src === src && r?.win === win);
+    const missing = src === 'grok' && win === '7d' ? grokNote : '';
+    return quotaRow(row, label, src === 'grok' && grokCap, missing);
+  }).join('');
+  return `<section class="quota" id="windows">${head}${body}</section>`;
+}
+
 /** @param {ReturnType<typeof overviewModel>} model */
 function legacyNote(model) {
   if (!model.legacy) return '';
@@ -307,12 +364,16 @@ function legacyNote(model) {
   return `<p class="legacy fine">${n} session record${n === 1 ? '' : 's'} ${n === 1 ? 'has' : 'have'} no per-call timestamps, so they are left out of the daily strip and included in the all-time total.</p>`;
 }
 
-/** @param {ReturnType<typeof overviewModel>} model */
-export function overviewHtml(model) {
+/**
+ * @param {ReturnType<typeof overviewModel>} model
+ * @param {{rows?: {src?:string, win?:string, pct?:number, reset?:number, verdict?:string, wall?:number|null}[], grokCap?:boolean, grokNote?:string}} [windows]
+ */
+export function overviewHtml(model, windows = {}) {
   if (!model.hasReadings) return '<p class="empty">No readings yet. Install the status line and run <code>limitcast doctor</code>.</p>';
   const windowLabel = model.days === 1 ? '1 day' : `${model.days} days`;
   const today = model.strip.at(-1)?.label ?? '';
   const run = activeRun(model.strip);
   const runLabel = run > 0 ? `<span class="run">${run} active day${run === 1 ? '' : 's'} in a row</span>` : '';
-  return `<section class="overview" id="overview"><header class="top"><div><p class="kicker">What Limitcast measured</p><h1>Overview</h1><p class="when">${esc(today)}</p></div><div class="top-side"><span class="rangebar"><span class="pill">${esc(windowLabel)}</span></span>${runLabel}</div></header><div class="hero-row">${contextCard(model)}<article class="card heat-card">${heatmap(model.strip)}${legacyNote(model)}</article>${ringCard(model)}</div><div class="mid-row">${periodCard(model)}${startCard(model)}${forecastCard(model)}</div><article class="card chart-card"><header class="card-h"><h2>Daily context not re-sent</h2><span class="fine">26 weeks</span></header>${areaChart(model.strip)}<p class="fine">Each point is one local day. A day with no calls stays on the baseline.</p></article><div class="grid two">${guardCard(model)}${useCard(model)}</div>${hiddenDays(model)}</section>`;
+  const limits = limitsHtml(windows.rows ?? [], { grokCap: windows.grokCap, grokNote: windows.grokNote });
+  return `<section class="overview" id="overview"><header class="top"><div class="top-title"><h1>Overview</h1><p class="when">${esc(today)}</p></div><div class="top-side"><span class="rangebar"><span class="pill">${esc(windowLabel)}</span></span>${runLabel}</div></header>${limits}<div class="metric-row">${contextCard(model)}${periodCard(model)}${ringCard(model)}${startCard(model)}${forecastCard(model)}</div><div class="split"><article class="card heat-card">${heatmap(model.strip)}${legacyNote(model)}</article><article class="card chart-card"><header class="card-h"><h2>Daily context not re-sent</h2><span class="fine">26 weeks</span></header>${areaChart(model.strip)}</article></div><div class="grid two">${guardCard(model)}${useCard(model)}</div>${hiddenDays(model)}</section>`;
 }
