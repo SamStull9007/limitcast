@@ -274,6 +274,9 @@ test('a Grok plan that is not weekly is named instead of a made-up percent', () 
 test('the page puts the overview above the report inside the app shell', () => {
   const page = htmlPage('# Hi', { title: 'What Limitcast measured', generated: 't', overview: '<p class="ov">top</p>' });
   assert.match(page, /<body class="app">/);
+  assert.match(page, /body\.app \{[^}]*overflow: hidden/);
+  assert.match(page, /body\.app \.stage \{[^}]*overflow: auto/);
+  assert.doesNotMatch(page, /position: sticky/);
   assert.ok(page.indexOf('<p class="ov">top</p>') < page.indexOf('<h1>Hi</h1>'));
   assert.match(page, /https:\/\/limitcast\.dev/);
   const plain = htmlPage('# Hi', { title: 't', generated: 't' });

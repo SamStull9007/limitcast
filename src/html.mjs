@@ -197,10 +197,10 @@ th { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color
 .stat { font-variant-numeric: tabular-nums; font-size: 1.6rem; letter-spacing: -0.03em; margin: 0 0 6px; }
 table.day-table { position: absolute; width: 1px; height: 1px; min-width: 0; overflow: hidden; clip: rect(0 0 0 0); }
 footer { margin-top: 48px; color: var(--muted); font-size: 0.9rem; }
-body.app { background: #101214; color: #edf1f4; font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+body.app { background: #101214; color: #edf1f4; font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; height: 100vh; overflow: hidden; }
 body.app p, body.app li { max-width: none; }
-body.app .shell { display: flex; min-height: 100vh; }
-body.app .side { width: 168px; flex: none; background: #0b0e10; border-right: 1px solid #30363d; padding: 12px 8px 10px; position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; }
+body.app .shell { display: flex; height: 100%; min-height: 0; overflow: hidden; }
+body.app .side { width: 168px; flex: none; background: #0b0e10; border-right: 1px solid #30363d; padding: 12px 8px 10px; display: flex; flex-direction: column; overflow: auto; }
 body.app .brand { display: flex; align-items: center; gap: 8px; color: #adf26b; font-weight: 700; letter-spacing: -0.03em; font-size: 15px; margin: 2px 8px 18px; }
 body.app .logo { width: 22px; height: 22px; border-radius: 6px; background: #adf26b; color: #15200d; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 800; }
 body.app .nav-label { margin: 10px 8px 4px; color: #a8b2bc; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; }
@@ -208,7 +208,7 @@ body.app .side a { display: block; color: #edf1f4; text-decoration: none; border
 body.app .side a.on { background: #172515; color: #adf26b; }
 body.app .side a:hover { background: #181c21; color: #adf26b; }
 body.app .side-foot { margin-top: auto; color: #a8b2bc; font-size: 12px; line-height: 1.4; padding: 10px; }
-body.app .stage { flex: 1; min-width: 0; background: #101214; padding: 12px 14px 28px; }
+body.app .stage { flex: 1; min-width: 0; min-height: 0; background: #101214; padding: 12px 14px 12px; overflow: auto; }
 body.app .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
 body.app .top-title { display: flex; align-items: baseline; gap: 10px; }
 body.app .kicker { margin: 0 0 2px; color: #a8b2bc; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
@@ -280,11 +280,13 @@ body.app .bars { width: 100%; height: auto; display: block; margin: 4px 0 12px; 
 body.app code, body.app pre { background: #0b0e10; color: #edf1f4; border: 1px solid #30363d; }
 body.app th, body.app td { border-bottom-color: #30363d; }
 body.app th { color: #a8b2bc; }
-body.app footer { color: #a8b2bc; }
+body.app footer { color: #a8b2bc; margin-top: 12px; }
 body.app strong { color: #adf26b; }
 @media (max-width: 1100px) {
-  body.app .shell { display: block; }
-  body.app .side { position: relative; width: auto; height: auto; }
+  body.app { height: auto; overflow: auto; }
+  body.app .shell { display: block; height: auto; overflow: visible; }
+  body.app .side { width: auto; height: auto; overflow: visible; }
+  body.app .stage { overflow: visible; }
   body.app .metric-row, body.app .split, body.app .grid.two, body.app .quota-h, body.app .quota-row { grid-template-columns: 1fr; }
   body.app .quota-consumed, body.app .quota-miss { grid-column: auto; }
   body.app .stat { font-size: 24px; }
