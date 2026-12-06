@@ -41,22 +41,20 @@ test('spawnNotice: falls back to every subagent, and stays quiet when it has lit
   assert.match(spawnNotice(cheap, 'a', { pct: 85, verdict: 'NEAR' }), /median ≈0\.30% .* this window is 85% used\.$/);
 });
 
-test('runGuard: a Pro spawn gets the notice; a preview, Codex and an unknown history get nothing', async () => {
+test('runGuard: a spawn gets the notice; a tool that is not a spawn gets nothing', async () => {
   for (const [i, pct] of [0.8, 1.5, 2.5].entries()) logSubagent(run('Explore', pct, i));
   const spawn = { tool_name: 'Agent', tool_input: { subagent_type: 'Explore', model: 'sonnet' }, session_id: 's1' };
   const d = await runGuard(spawn, NOW, 30);
   assert.match(d.notice, /Explore subagents have cost you a median ≈1\.5% \(max ≈2\.5%\) of a 5-hour window over 3 runs\.$/);
-  assert.equal(await runGuard(spawn, NOW, 30, { preview: true }), null);
   assert.equal(await runGuard({ ...spawn, tool_name: 'Read' }, NOW, 30), null);
 });
 
-test('CLI: the guard hook prints the notice as a systemMessage without a license', () => {
+test('CLI: the guard hook prints the notice as a systemMessage', () => {
   const state = tmp('lc-spawn-cli-state-');
   const entries = [0.8, 1.5, 2.5].map((pct, i) => JSON.stringify({ ...run('Explore', pct, i), t: Date.now() - 60_000 }));
   writeFileSync(join(state, 'subagents.jsonl'), `${entries.join('\n')}\n`);
-  // XDG_CONFIG_HOME too: starting a trial also writes a marker there, which must not land in the real ~/.config.
+  // XDG_CONFIG_HOME too, so nothing lands in the real ~/.config.
   const env = { ...process.env, LIMITCAST_STATE: state, XDG_CONFIG_HOME: tmp('lc-spawn-cli-xdg-') };
-  delete env.LIMITCAST_LICENSE;
   delete env.LIMITCAST_ALLOW;
   const bin = fileURLToPath(new URL('../bin/limitcast.mjs', import.meta.url));
   const input = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Agent', tool_input: { subagent_type: 'Explore' }, session_id: 's1' });

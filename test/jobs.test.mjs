@@ -172,7 +172,6 @@ test('CLI: report --jobs is free and lists each job from the transcripts', () =>
   session('b1', 'Update the Slack canvas', 2);
   // XDG_CONFIG_HOME too: starting a trial also writes a marker there, which must not land in the real ~/.config.
   const env = { ...process.env, CLAUDE_CONFIG_DIR: claudeDir, LIMITCAST_STATE: tmp('lc-jobs-cli-state-'), XDG_CONFIG_HOME: tmp('lc-jobs-cli-xdg-') };
-  delete env.LIMITCAST_LICENSE;
   const bin = fileURLToPath(new URL('../bin/limitcast.mjs', import.meta.url));
   const free = spawnSync('node', [bin, 'report', '--jobs'], { env });
   assert.equal(free.status, 0);

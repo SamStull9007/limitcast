@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -102,6 +102,37 @@ test('whatsNew prints the notes since the last version seen, then marks it seen'
   assert.doesNotMatch(text, /Older\./);
   assert.equal(readFileSync(join(dir, 'seen-version'), 'utf8').trim(), '0.21.0');
   assert.match(whatsNew('0.21.0', LOG), /0\.21\.0 — 2026-12-05/, 'asking again still shows the latest release');
+});
+
+test('an unwritable state folder never breaks the upgrade note or whatsnew', (t) => {
+  const sb = inState(t);
+  // A file where the state folder should be: mkdir and every write under it fail on every platform.
+  const blocked = join(sb.root, 'blocked');
+  writeFileSync(blocked, 'x');
+  process.env.LIMITCAST_STATE = blocked;
+  assert.equal(upgradeNote('0.21.0'), null);
+  assert.match(whatsNew('0.21.0', LOG), /Added the thing/);
+  const cli = sb.run(['status'], { env: { LIMITCAST_STATE: blocked } });
+  assert.equal(cli.code, 0, cli.err);
+  assert.doesNotMatch(cli.err, /EACCES|ENOTDIR|EEXIST/);
+  // doctor may report failed checks (exit 1) but must print them rather than crash on a state write.
+  const doc = sb.run(['doctor'], { env: { LIMITCAST_STATE: blocked } });
+  assert.doesNotMatch(doc.err, /EACCES|ENOTDIR|EEXIST|at saveHealth/);
+  assert.match(doc.out, /[✓✗]/);
+});
+
+test('after an upgrade, a read-only state folder keeps the note quiet instead of repeating it on every run', (t) => {
+  if (process.platform === 'win32' || process.getuid?.() === 0) return t.skip('needs a POSIX user that folder permissions bind');
+  inState(t);
+  const dir = process.env.LIMITCAST_STATE;
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'seen-version'), '0.20.11\n');
+  chmodSync(dir, 0o500);
+  try {
+    assert.equal(upgradeNote('0.21.0'), null);
+  } finally {
+    chmodSync(dir, 0o700); // before the sandbox cleanup, which cannot delete a read-only folder's files
+  }
 });
 
 test('whatsNew without a changelog points at the release page', (t) => {

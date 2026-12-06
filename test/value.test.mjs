@@ -86,7 +86,7 @@ test('scan adds new sessions only, and the section reads clearly', async () => {
   foldEvents(v, { now: t0 + 90 * M, samples: climb, blocks: [] });
   const t = valueTotals(v);
   assert.deepEqual([t.sessions, t.turns, t.tokens], [1, 10, 10_000]);
-  const text = valueSection(t, { now: t0 + 2 * 86400_000, pro: true });
+  const text = valueSection(t, { now: t0 + 2 * 86400_000 });
   assert.match(text, /Since limitcast started watching \(.*, 2 days\)/);
   assert.match(text, /\*\*Estimated 10\.0k context tokens not re-sent\.\*\*/);
   assert.match(text, /10 calls across 1 sessions/);
@@ -107,15 +107,13 @@ test('the since-watching section leads with the net starting-context change', ()
       watched: 0,
       leads: [],
       blocked: 0,
-      previewed: 0,
       confirmed: 0,
       switched: 0,
-      switchPreviewed: 0,
       calib: null,
       limitChange: null,
       windowPct: null,
     },
-    { now: t0 + 12 * 86400_000, pro: true, start: { first: 156379, last: 167217 } },
+    { now: t0 + 12 * 86400_000, start: { first: 156379, last: 167217 } },
   );
   assert.ok(text.indexOf('went from ~39.1k to ~41.8k') < text.indexOf('Estimated 12.0M'));
   assert.match(text, /\(\+2\.7k\)/);

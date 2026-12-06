@@ -36,7 +36,7 @@ test('operation IDs deduplicate retries; previews, applied actions and providers
   assert.equal(periodInsights({ value: v, usage: [], blocks, since: start, until: start + DAY }).previousContext, null);
 });
 
-test('shared output contains totals only and free does not claim paid savings', () => {
+test('shared output contains totals only', () => {
   const usage = [
     {
       t: start,
@@ -52,18 +52,17 @@ test('shared output contains totals only and free does not claim paid savings', 
   ];
   const r = periodInsights({ value: empty(), usage, blocks: [event({ shadow: true })], since: start, until: start + DAY });
   assert.equal(r.providers[1].activeDays, 1);
-  const share = insightsShare(r, false);
-  assert.doesNotMatch(share, /acme|private|secret-id|context tokens not re-sent/);
+  const share = insightsShare(r);
+  assert.doesNotMatch(share, /acme|private|secret-id/);
   assert.match(share, /1 historical-preview/);
-  assert.match(insightsReport(r, true), /Codex\/Grok context savings: unavailable/);
-  assert.match(insightsReport(r, false), /historical preview event/);
+  assert.match(insightsReport(r), /Codex\/Grok context savings: unavailable/);
 });
 
 test('missing context baseline is unavailable rather than zero saved tokens', () => {
   const value = empty();
   delete value.contextSince;
   const r = periodInsights({ value, usage: [], blocks: [], since: start, until: start + DAY });
-  assert.match(insightsReport(r, true), /Claude context reduction: unavailable/);
-  assert.match(insightsShare(r, true), /Claude context estimate unavailable/);
-  assert.doesNotMatch(insightsShare(r, true), /estimated 0 Claude/);
+  assert.match(insightsReport(r), /Claude context reduction: unavailable/);
+  assert.match(insightsShare(r), /Claude context estimate unavailable/);
+  assert.doesNotMatch(insightsShare(r), /estimated 0 Claude/);
 });

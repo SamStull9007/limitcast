@@ -139,7 +139,6 @@ test('CLI: plan is free; set validates; with readings it recommends the next pla
   const claudeDir = tmp('lc-plan-cli-claude-');
   // XDG_CONFIG_HOME too: starting a trial also writes a marker there, which must not land in the real ~/.config.
   const env = { ...process.env, LIMITCAST_STATE: state, XDG_CONFIG_HOME: tmp('lc-plan-cli-xdg-'), CLAUDE_CONFIG_DIR: claudeDir };
-  delete env.LIMITCAST_LICENSE;
   const bin = fileURLToPath(new URL('../bin/limitcast.mjs', import.meta.url));
   const run = (...a) => spawnSync('node', [bin, ...a], { env });
   assert.equal(run('plan').status, 0);

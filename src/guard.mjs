@@ -70,9 +70,9 @@ function blockingForecast(tool, forecasts, now, minutes) {
  * @param {any} hook parsed hook input
  * @param {number} now epoch ms
  * @param {number} minutes
- * @param {{preview?:boolean, admit?:() => string|null}} [opts] admit reserves an allowed start before model changes are reported
+ * @param {{admit?:() => string|null}} [opts] admit reserves an allowed start before model changes are reported
  */
-export async function runGuard(hook, now, minutes, { preview = false, admit } = {}) {
+export async function runGuard(hook, now, minutes, { admit } = {}) {
   const tool = String(hook?.tool_name ?? hook?.toolName ?? hook?.tool ?? '');
   const src = spawnSource(tool);
   const operation = hook?.tool_use_id ?? hook?.toolUseId ?? hook?.call_id;
@@ -102,18 +102,17 @@ export async function runGuard(hook, now, minutes, { preview = false, admit } = 
         wall: f.wall,
         reset: f.reset,
         ...(sid ? { sid } : {}),
-        ...(preview ? { shadow: true } : {}),
       });
     } catch {
       /* a failed log must not change the decision */
     }
   }
-  if (reason) return preview ? null : reason;
+  if (reason) return reason;
   // Today's share of a weekly window is used up: hold new subagents until local midnight, when the share starts over.
-  // Opt-in for Pro (`limitcast budget today on`; the default is a notification at 80%); a free preview records it either way.
+  // Opt-in (`limitcast budget today on`; the default is a notification at 80%).
   // A window already at 100% is left to the tool.
   const day = todayOver(src, forecasts);
-  if (day && (preview || getTodayHold())) {
+  if (day && getTodayHold()) {
     try {
       logBlock({
         ...(typeof operation === 'string' ? { operation } : {}),
@@ -124,12 +123,11 @@ export async function runGuard(hook, now, minutes, { preview = false, admit } = 
         pct: Math.round(day.today.used),
         wall: now,
         reset: new Date(now).setHours(24, 0, 0, 0),
-        ...(preview ? { shadow: true } : {}),
       });
     } catch {
       /* a failed log must not change the decision */
     }
-    if (!preview) return todayMessage(day);
+    return todayMessage(day);
   }
   // Hold new Claude subagents once those of this account have used their budget of the current 5-hour window.
   const budget = src === 'claude' ? getBudget() : null;
@@ -150,12 +148,11 @@ export async function runGuard(hook, now, minutes, { preview = false, admit } = 
           wall: now,
           reset: start + 5 * 3600_000,
           sid,
-          ...(preview ? { shadow: true } : {}),
         });
       } catch {
         /* a failed log must not change the decision */
       }
-      if (!preview) return budgetMessage(spent, budget);
+      return budgetMessage(spent, budget);
     }
   }
   // A session past its dollar cap (`budget session`) starts no more subagents until the cap changes.
@@ -172,24 +169,22 @@ export async function runGuard(hook, now, minutes, { preview = false, admit } = 
         wall: now,
         reset: now,
         sid: hook.session_id ?? hook.sessionId,
-        ...(preview ? { shadow: true } : {}),
       });
     } catch {
       /* a failed log must not change the decision */
     }
-    if (!preview) return over;
+    return over;
   }
-  const hold = preview ? null : admit?.();
+  const hold = admit?.();
   if (hold) return hold;
   // Not blocked, but a window is tight: run a new Claude subagent on Sonnet instead of the main (usually Opus) model.
   const input = hook?.tool_input ?? hook?.toolInput;
   const tight = forecasts.find((x) => x.src === 'claude' && (x.verdict === 'AT_RISK' || x.verdict === 'NEAR'));
   const type = String(input?.subagent_type ?? input?.subagentType ?? input?.agent_type ?? '');
   const pinned = isUnset(input?.model) && type && src ? pinnedModel(type, src) : undefined;
-  if (src === 'grok') return grokPinOrNotice(input, type, pinned, forecasts, now, preview, operation);
+  if (src === 'grok') return grokPinOrNotice(input, type, pinned, forecasts, now, operation);
   if (src === 'codex') {
     // Codex has no Sonnet switch or model pin here; it gets the same "what this kind of subagent has cost" hint.
-    if (preview) return null;
     const notice = spawnNotice(loadSubagents(now - 30 * 86400_000), type, undefined, 'codex');
     return notice ? { notice } : null;
   }
@@ -210,19 +205,16 @@ export async function runGuard(hook, now, minutes, { preview = false, admit } = 
           from: input?.model ?? 'default',
           to: pinned,
           type,
-          ...(preview ? { shadow: true } : {}),
         });
       } catch {
         /* a failed log must not change the decision */
       }
-      if (preview) return null;
       return {
         updatedInput: { ...input, model: pinned },
         reason: `limitcast: ${type} subagents run on ${pinned}, the model you set for them. Set LIMITCAST_ALLOW=1 to keep the main model.`,
       };
     }
     // Allowed as is: tell the user (never the model) what this kind of subagent has cost so far.
-    if (preview) return null;
     const win = forecasts.find((x) => x.src === 'claude' && x.win === '5h' && x.verdict !== 'RESET');
     const notice = spawnNotice(loadSubagents(now - 30 * 86400_000), input?.subagent_type, win);
     return notice ? { notice } : null;
@@ -238,12 +230,10 @@ export async function runGuard(hook, now, minutes, { preview = false, admit } = 
       wall: tight.wall ?? tight.reset,
       reset: tight.reset,
       from: model ?? 'default',
-      ...(preview ? { shadow: true } : {}),
     });
   } catch {
     /* a failed log must not change the decision */
   }
-  if (preview) return null;
   return {
     updatedInput: { ...input, model: SWITCH_TO },
     reason: `limitcast: Claude ${tight.win} limit is ${Math.round(tight.pct)}% used${tight.verdict === 'AT_RISK' ? ' and on pace to run out before it resets' : ''}; this subagent runs on Sonnet. Set LIMITCAST_ALLOW=1 to keep the main model.`,
@@ -284,10 +274,9 @@ const isUnset = (model) => model === undefined || model === null || model === ''
  * @param {string|undefined} pinned
  * @param {ReturnType<typeof import('./forecast.mjs').forecastAll>} forecasts
  * @param {number} now
- * @param {boolean} preview
  * @param {unknown} operation
  */
-function grokPinOrNotice(input, type, pinned, forecasts, now, preview, operation) {
+function grokPinOrNotice(input, type, pinned, forecasts, now, operation) {
   const grokPin = pinned && /^grok-/i.test(pinned) ? pinned : undefined;
   const hasModelField = input && typeof input === 'object' && Object.hasOwn(input, 'model');
   if (grokPin && hasModelField) {
@@ -304,18 +293,15 @@ function grokPinOrNotice(input, type, pinned, forecasts, now, preview, operation
         from: input?.model ?? 'default',
         to: grokPin,
         type,
-        ...(preview ? { shadow: true } : {}),
       });
     } catch {
       /* a failed log must not change the decision */
     }
-    if (preview) return null;
     return {
       updatedInput: { ...input, model: grokPin },
       reason: `limitcast: ${type} subagents run on ${grokPin}, the model you set for them. Set LIMITCAST_ALLOW=1 to keep the main model.`,
     };
   }
-  if (preview) return null;
   const win = forecasts.find((x) => x.src === 'grok' && x.win === '5h' && x.verdict !== 'RESET');
   const notice = spawnNotice(loadSubagents(now - 30 * 86400_000), type, win, 'grok');
   return notice ? { notice } : null;

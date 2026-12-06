@@ -6,7 +6,7 @@ import { fmtUsd } from './prices.mjs';
 import { stateDir } from './store.mjs';
 
 /** @typedef {import('./forecast.mjs').Sample} Sample */
-/** @typedef {{t:number, src:string, win:string, pct:number, wall:number, reset:number, sid?:string, operation?:string, shadow?:boolean, kind?:string, from?:string, to?:string, type?:string, tokens?:number}} Block  t, wall, reset: epoch ms; shadow: a free install's preview, not acted on; operation: host-supplied tool call ID when available; kind "switch": a subagent moved to Sonnet instead of blocked, "budget": a subagent held over the budget, "cold": a message held after the prompt cache expired (pct: its cost, tokens: context re-sent), "today": a subagent held once today's share of a weekly window was used up (pct: used today), "spend": a message or subagent held at the session dollar cap (pct: dollars used); no kind: a forecast block */
+/** @typedef {{t:number, src:string, win:string, pct:number, wall:number, reset:number, sid?:string, operation?:string, shadow?:boolean, kind?:string, from?:string, to?:string, type?:string, tokens?:number}} Block  t, wall, reset: epoch ms; shadow: an old log line from a retired free-tier preview, never counted; operation: host-supplied tool call ID when available; kind "switch": a subagent moved to Sonnet instead of blocked, "budget": a subagent held over the budget, "cold": a message held after the prompt cache expired (pct: its cost, tokens: context re-sent), "today": a subagent held once today's share of a weekly window was used up (pct: used today), "spend": a message or subagent held at the session dollar cap (pct: dollars used); no kind: a forecast block */
 
 const JITTER_MS = 120_000; // Codex resets_at drifts by seconds between events
 const NAMES = { claude: 'Claude', codex: 'Codex', grok: 'Grok' };
@@ -129,16 +129,16 @@ export function blockOutcomes(blocks, samples, now) {
 
 /**
  * The numbers behind `results`, its --share summary and the weekly line.
- * Pro sees the blocks the guard made; free sees the preview: what Pro would have blocked (shadow blocks).
- * @param {{now:number, days:number, samples:Sample[], blocks:Block[], pro:boolean}} r
+ * Old logs may hold `shadow` lines, from a retired free-tier preview; they are not blocks and are left out.
+ * @param {{now:number, days:number, samples:Sample[], blocks:Block[]}} r
  */
-export function resultsStats({ now, days, samples, blocks, pro }) {
+export function resultsStats({ now, days, samples, blocks }) {
   const since = now - days * 86400_000;
   const readings = samples.filter((s) => s.t >= since).length;
   const hits = limitHits(samples.filter((s) => s.t >= since));
   const watched = hits.filter((h) => !h.unseen);
   const leads = hits.flatMap((h) => (h.warnedAt === null ? [] : [Math.round((h.at - h.warnedAt) / 60_000)]));
-  const mine = distinctBlocks(blocks).filter((b) => b.t >= since && b.t <= now && Boolean(b.shadow) === !pro);
+  const mine = distinctBlocks(blocks).filter((b) => b.t >= since && b.t <= now && !b.shadow);
   const outcomes = blockOutcomes(
     mine.filter((b) => !b.kind),
     samples,
@@ -179,19 +179,18 @@ export function resultsStats({ now, days, samples, blocks, pro }) {
 /**
  * Totals only, no project, file or session names: safe to post.
  * @param {ReturnType<typeof resultsStats>} st
- * @param {{days:number, pro:boolean, savedPerSession:number|null, notResent?:number}} o
+ * @param {{days:number, savedPerSession:number|null, notResent?:number}} o
  *   notResent: tokens not re-sent since install (the value record)
  */
-export function resultsShare(st, { days, pro, savedPerSession, notResent = 0 }) {
+export function resultsShare(st, { days, savedPerSession, notResent = 0 }) {
   const parts = [`limitcast, last ${days} days:`, `${st.hits.length} usage limit${st.hits.length === 1 ? '' : 's'} reached`];
   if (st.watched)
     parts.push(`forecast ${st.leads.length} of the ${st.watched} it watched in advance${st.leads.length ? ` (avg ${avg(st.leads)} min ahead)` : ''}`);
-  if (st.outcomes.length)
-    parts.push(`${pro ? 'blocked' : 'would have blocked'} ${st.outcomes.length} runaway subagent${st.outcomes.length === 1 ? '' : 's'}`);
-  if (st.switches) parts.push(`${pro ? 'moved' : 'would have moved'} ${st.switches} subagent${st.switches === 1 ? '' : 's'} to Sonnet`);
-  if (st.defaults) parts.push(`${pro ? 'ran' : 'would have run'} ${st.defaults} on the model you set for their type`);
+  if (st.outcomes.length) parts.push(`blocked ${st.outcomes.length} runaway subagent${st.outcomes.length === 1 ? '' : 's'}`);
+  if (st.switches) parts.push(`moved ${st.switches} subagent${st.switches === 1 ? '' : 's'} to Sonnet`);
+  if (st.defaults) parts.push(`ran ${st.defaults} on the model you set for their type`);
   if (savedPerSession && savedPerSession > 0) parts.push(`starting context ${fmtK(savedPerSession)} tokens smaller per session`);
-  if (pro && notResent > 0) parts.push(`estimated ${fmtK(notResent)} context tokens not re-sent since install vs baseline`);
+  if (notResent > 0) parts.push(`estimated ${fmtK(notResent)} context tokens not re-sent since install vs baseline`);
   return `${parts[0]} ${parts.slice(1).join('; ')}. https://limitcast.dev`;
 }
 
@@ -240,11 +239,11 @@ const avg = (/** @type {number[]} */ xs) => Math.round(xs.reduce((a, b) => a + b
 const fmtK = (/** @type {number} */ n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : `${n}`);
 
 /**
- * @param {{now:number, days:number, samples:Sample[], blocks:Block[], pro:boolean, saved:string|null, value?:string, subagents?:import('./subagents.mjs').SubagentEntry[]}} r
- *   blocks: every logged block (blocks and free previews); saved: the starting-context text, if any;
+ * @param {{now:number, days:number, samples:Sample[], blocks:Block[], saved:string|null, value?:string, subagents?:import('./subagents.mjs').SubagentEntry[]}} r
+ *   blocks: every logged block; saved: the starting-context text, if any;
  *   value: the "since you installed" section, shown first; subagents: the finished-subagent ledger
  */
-export function resultsReport({ now, days, samples, blocks, pro, saved, value = '', subagents = [] }) {
+export function resultsReport({ now, days, samples, blocks, saved, value = '', subagents = [] }) {
   const when = (/** @type {number} */ ms) =>
     new Date(ms).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
   const name = (/** @type {{src:string, win:string}} */ x) => `${NAMES[/** @type {'claude'} */ (x.src)] ?? x.src} ${x.win}`;
@@ -252,7 +251,7 @@ export function resultsReport({ now, days, samples, blocks, pro, saved, value = 
     ? ['# limitcast results', '', value, '', `# Last ${days} day${days === 1 ? '' : 's'} in detail`]
     : [`# limitcast results, last ${days} day${days === 1 ? '' : 's'}`];
 
-  const st = resultsStats({ now, days, samples, blocks, pro });
+  const st = resultsStats({ now, days, samples, blocks });
   const { hits } = st;
   out.push('', '## Limits reached');
   if (!st.readings) out.push('No limit readings in this period. Is the status-line recorder installed? Run `limitcast doctor`.');
@@ -276,20 +275,15 @@ export function resultsReport({ now, days, samples, blocks, pro, saved, value = 
     }
   }
 
-  out.push('', pro ? '## Subagent guard' : '## Subagent guard (preview)');
+  out.push('', '## Subagent guard');
   const { outcomes } = st;
-  if (!outcomes.length)
-    out.push(
-      pro
-        ? 'No subagents blocked in this period.'
-        : 'Nothing Pro would have blocked in this period. (`limitcast install --guard` records it; without Pro the guard never blocks.)',
-    );
+  if (!outcomes.length) out.push('No subagents blocked in this period.');
   else {
     const n = (/** @type {string} */ o) => outcomes.filter((x) => x.outcome === o).length;
     const count = `${outcomes.length} subagent spawn${outcomes.length === 1 ? '' : 's'}`;
     out.push(
-      `${pro ? `${count} blocked` : `Pro would have blocked ${count} (your free install let them run)`}. Afterwards: ${n('hit')} window(s) reached 100% (the forecast was right), ` +
-        `${n('under')} reset without reaching 100% (${pro ? 'the block may have saved them, or' : 'here'} the forecast ran high), ${n('open')} still open.`,
+      `${count} blocked. Afterwards: ${n('hit')} window(s) reached 100% (the forecast was right), ` +
+        `${n('under')} reset without reaching 100% (the block may have saved them, or the forecast ran high), ${n('open')} still open.`,
     );
     for (const o of outcomes) {
       const what =
@@ -304,13 +298,9 @@ export function resultsReport({ now, days, samples, blocks, pro, saved, value = 
     }
   }
   if (st.switches)
-    out.push(
-      `${pro ? 'Ran' : 'Pro would have run'} ${st.switches} subagent${st.switches === 1 ? '' : 's'} on Sonnet instead of your main model while a window was tight.`,
-    );
+    out.push(`Ran ${st.switches} subagent${st.switches === 1 ? '' : 's'} on Sonnet instead of your main model while a window was tight.`);
   if (st.defaults)
-    out.push(
-      `${pro ? 'Ran' : 'Pro would have run'} ${st.defaults} subagent${st.defaults === 1 ? '' : 's'} on the model you set for their type (limitcast subagent-model).`,
-    );
+    out.push(`Ran ${st.defaults} subagent${st.defaults === 1 ? '' : 's'} on the model you set for their type (limitcast subagent-model).`);
   if (st.budgets) out.push(`Held ${st.budgets} subagent${st.budgets === 1 ? '' : 's'} once subagents had used their budget of the 5-hour window.`);
   if (st.duplicates)
     out.push(`Held ${st.duplicates} duplicate subagent${st.duplicates === 1 ? '' : 's'} that repeated a prompt already running in that session.`);
@@ -321,7 +311,7 @@ export function resultsReport({ now, days, samples, blocks, pro, saved, value = 
     );
   if (st.todays)
     out.push(
-      `${pro ? 'Held' : 'Pro could have held'} ${st.todays} subagent${st.todays === 1 ? '' : 's'} once today's share of a weekly window was used up (limitcast budget today on).`,
+      `Held ${st.todays} subagent${st.todays === 1 ? '' : 's'} once today's share of a weekly window was used up (limitcast budget today on).`,
     );
 
   const recent = subagents.filter((e) => e.t >= now - days * 86400_000);
@@ -334,7 +324,7 @@ export function resultsReport({ now, days, samples, blocks, pro, saved, value = 
       out.push(
         `${claude.length} ${named ? 'Claude Code subagent' : 'subagent'}${claude.length === 1 ? '' : 's'} finished` +
           (priced.length
-            ? `, ≈${pctText(priced.reduce((a, b) => a + b, 0))} of a 5-hour window in all; the biggest ≈${pctText(Math.max(...priced))}.${pro ? '' : " Pro shows each one's cost when it finishes and can cap them per window."}`
+            ? `, ≈${pctText(priced.reduce((a, b) => a + b, 0))} of a 5-hour window in all; the biggest ≈${pctText(Math.max(...priced))}.`
             : '.'),
       );
     // Codex and Grok have no 5-hour calibration, so their receipts are in API-equivalent dollars, which are not a bill.
@@ -354,7 +344,7 @@ export function resultsReport({ now, days, samples, blocks, pro, saved, value = 
     }
     if (st.colds)
       out.push(
-        `${pro ? 'Held' : 'Pro would have held'} ${st.colds} message${st.colds === 1 ? '' : 's'} sent after the prompt cache had expired` +
+        `Held ${st.colds} message${st.colds === 1 ? '' : 's'} sent after the prompt cache had expired` +
           (st.coldPct ? `, each re-sending the whole context (≈${pctText(st.coldPct)} of a 5-hour window in all).` : '.'),
       );
     if (st.coldNotices)
@@ -371,7 +361,6 @@ export function resultsReport({ now, days, samples, blocks, pro, saved, value = 
 
   out.push('', '## Starting context');
   out.push(saved ?? 'Run `limitcast trim` once to record your starting context, then check back here.');
-  if (!pro && outcomes.length) out.push('', `Pro blocks those subagents before they use up your window: https://limitcast.dev/#pricing`);
   if (days > 8) out.push('', 'Limit readings are kept for 8 days, so the first two sections cover at most the last 8 days.');
   return out.join('\n');
 }

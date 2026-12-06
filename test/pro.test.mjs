@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { generateKeyPairSync } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,7 +8,6 @@ import { fileURLToPath } from 'node:url';
 import { forecast } from '../src/forecast.mjs';
 import { guardDecision, runGuard, spawnSource } from '../src/guard.mjs';
 import { doctor, install, installedFeatures, launcherTargets, uninstall, wrappedCommand, writeLauncher } from '../src/install.mjs';
-import { checkLicense, issueLicense } from '../src/license.mjs';
 import { shellPath, shellPathname, shellQuote } from '../src/platform.mjs';
 import { burnReport } from '../src/report.mjs';
 import { startupBreakdown } from '../src/startup.mjs';
@@ -175,23 +173,6 @@ test('claudeActivity picks up Skill calls, slash commands and MCP servers', () =
   assert.deepEqual([...act.mcp], ['demo51-mcp']);
 });
 
-test('license: valid, tampered, expired, wrong format', () => {
-  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
-  const pub = publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
-  const pem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
-  const now = Date.now();
-  const key = issueLicense({ e: 'a@b.co', p: 'pro', i: 1, x: 0 }, pem);
-  assert.deepEqual(checkLicense(key, now, pub), { ok: true, claims: { e: 'a@b.co', p: 'pro', i: 1, x: 0 } });
-  const [p, , sig] = key.split('.');
-  const forged = `${p}.${Buffer.from(JSON.stringify({ e: 'x@y.z', p: 'pro', i: 1, x: 0 })).toString('base64url')}.${sig}`;
-  assert.equal(checkLicense(forged, now, pub).ok, false);
-  const expired = issueLicense({ e: 'a@b.co', p: 'pro', i: 1, x: 1000 }, pem);
-  assert.match(checkLicense(expired, now, pub).reason, /expired/);
-  assert.equal(checkLicense('hello', now, pub).ok, false);
-  // A key signed by someone else's key never validates against the shipped public key.
-  assert.equal(checkLicense(key, now).ok, false);
-});
-
 test('install wraps the status line, adds the guard once, keeps other hooks; uninstall restores', () => {
   const dir = tmp('lc-set-');
   const path = join(dir, 'settings.json');
@@ -234,19 +215,14 @@ test('wrappedCommand recovers hand-written and quoted wraps; install refuses bro
 test('doctor reports missing setup and stale data', () => {
   const path = join(tmp('lc-doc-'), 'settings.json');
   writeFileSync(path, '{}');
-  const checks = doctor({ path, samplesAgeMs: null, license: null });
+  const checks = doctor({ path, samplesAgeMs: null });
   assert.ok(checks.some((c) => !c.ok && /recorder missing/.test(c.line)));
   assert.ok(checks.some((c) => /Free and open source/.test(c.line)));
-  // A Polar key has no end date for Lifetime or a subscription, so doctor must not call it lifetime.
-  const polar = doctor({ path, samplesAgeMs: 0, license: { ok: true, claims: { e: 'b@x', p: 'polar', i: 0, x: 0 } } });
-  assert.ok(polar.some((c) => c.line.includes('all features available')));
-  const signed = doctor({ path, samplesAgeMs: 0, license: { ok: true, claims: { e: 'b@x', p: 'pro', i: 0, x: 0 } } });
-  assert.ok(signed.some((c) => c.line.includes('all features available')));
+  assert.ok(doctor({ path, samplesAgeMs: 0 }).some((c) => c.line.includes('all features available')));
 });
 
 test('CLI: formerly paid commands are free; version and help work', () => {
-  const env = { ...process.env, LIMITCAST_STATE: tmp('lc-cli-'), LIMITCAST_LICENSE: '' };
-  delete env.LIMITCAST_LICENSE;
+  const env = { ...process.env, LIMITCAST_STATE: tmp('lc-cli-') };
   const bin = fileURLToPath(new URL('../bin/limitcast.mjs', import.meta.url));
   const r = spawnSync('node', [bin, 'report'], { env });
   assert.equal(r.status, 0);
@@ -271,7 +247,6 @@ test('CLI: free trim includes item names; --share keeps them private', () => {
     ].join('\n'),
   );
   const env = { ...process.env, CLAUDE_CONFIG_DIR: claudeDir, LIMITCAST_STATE: tmp('lc-free-state-') };
-  delete env.LIMITCAST_LICENSE;
   const bin = fileURLToPath(new URL('../bin/limitcast.mjs', import.meta.url));
   const r = spawnSync('node', [bin, 'trim'], { env });
   const out = r.stdout.toString();
@@ -380,9 +355,9 @@ test('install appends the Codex guard last so trusted hooks keep their positions
   assert.equal(codex.hooks.PreToolUse[2].hooks[0].command, '/n2 /lc/limitcast.mjs guard');
 
   // Trust check reads Codex's config.toml for the guard's position.
-  assert.ok(doctor({ path, codexPath, samplesAgeMs: 0, license: null }).some((c) => /not trusted yet/.test(c.line)));
+  assert.ok(doctor({ path, codexPath, samplesAgeMs: 0 }).some((c) => /not trusted yet/.test(c.line)));
   writeFileSync(join(codexHome, 'config.toml'), `[hooks.state."${codexPath}:pre_tool_use:2:0"]\ntrusted_hash = "sha256:x"\n`);
-  assert.ok(doctor({ path, codexPath, samplesAgeMs: 0, license: null }).some((c) => /installed and trusted/.test(c.line)));
+  assert.ok(doctor({ path, codexPath, samplesAgeMs: 0 }).some((c) => /installed and trusted/.test(c.line)));
 
   uninstall({ path, codexPath });
   codex = JSON.parse(readFileSync(codexPath, 'utf8'));
@@ -428,7 +403,6 @@ test('guard hook: blocks a Codex spawn on pace to run out, allows Grok, reads ca
   }
   // Without a license the CLI hook allows the same at-risk Codex spawn.
   const env = { ...process.env, CODEX_HOME: codexHome, LIMITCAST_STATE: tmp('lc-cli-st-') };
-  delete env.LIMITCAST_LICENSE;
   const bin = fileURLToPath(new URL('../bin/limitcast.mjs', import.meta.url));
   assert.equal(
     JSON.parse(execFileSync('node', [bin, 'guard'], { input: JSON.stringify({ tool_name: 'collaborationspawn_agent' }), env }).toString())
@@ -440,7 +414,6 @@ test('guard hook: blocks a Codex spawn on pace to run out, allows Grok, reads ca
 test('install --guard --alerts installs all requested features without a key', () => {
   const claudeDir = tmp('lc-free-claude-');
   const env = { ...process.env, CLAUDE_CONFIG_DIR: claudeDir, CODEX_HOME: tmp('lc-free-codex-'), LIMITCAST_STATE: tmp('lc-free-st-') };
-  delete env.LIMITCAST_LICENSE;
   const bin = fileURLToPath(new URL('../bin/limitcast.mjs', import.meta.url));
   const out = execFileSync('node', [bin, 'install', '--guard', '--alerts'], { env }).toString();
   assert.doesNotMatch(out, /runs as a preview/);
@@ -493,10 +466,10 @@ test('doctor flags a launcher whose node is gone; --fix is offered', () => {
   try {
     const path = join(tmp('lc-doc-claude-'), 'settings.json');
     install({ guard: false, path, codexPath: join(tmp('lc-doc-cx-'), 'x', 'hooks.json') });
-    const ok = doctor({ path, codexPath: '/nonexistent', samplesAgeMs: 1, license: null });
+    const ok = doctor({ path, codexPath: '/nonexistent', samplesAgeMs: 1 });
     assert.ok(ok.some((c) => c.ok && /Hook launcher points at this Node/.test(c.line)));
     writeLauncher('/gone/node', '/gone/limitcast.mjs');
-    const bad = doctor({ path, codexPath: '/nonexistent', samplesAgeMs: 1, license: null });
+    const bad = doctor({ path, codexPath: '/nonexistent', samplesAgeMs: 1 });
     assert.ok(bad.some((c) => !c.ok && /limitcast doctor --fix/.test(c.line)));
     assert.deepEqual(installedFeatures(path), { statusLine: true, guard: false, alerts: false });
   } finally {

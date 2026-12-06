@@ -108,7 +108,6 @@ test('CLI: the tool-check hook prints the notice without a license, once per too
   const state = tmp('lc-tool-cli-state-');
   // XDG_CONFIG_HOME too: starting a trial also writes a marker there, which must not land in the real ~/.config.
   const env = { ...process.env, LIMITCAST_STATE: state, XDG_CONFIG_HOME: tmp('lc-tool-cli-xdg-') };
-  delete env.LIMITCAST_LICENSE;
   const bin = fileURLToPath(new URL('../bin/limitcast.mjs', import.meta.url));
   const hook = (tool, size, sid = 's1') =>
     JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: tool, tool_input: {}, tool_response: { stdout: 'x'.repeat(size) }, session_id: sid });

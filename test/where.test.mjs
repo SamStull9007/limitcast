@@ -178,7 +178,6 @@ test('CLI: report --why is free and reads the transcripts', () => {
   );
   // XDG_CONFIG_HOME too: starting a trial also writes a marker there, which must not land in the real ~/.config.
   const env = { ...process.env, CLAUDE_CONFIG_DIR: claudeDir, LIMITCAST_STATE: tmp('lc-why-state-'), XDG_CONFIG_HOME: tmp('lc-why-xdg-') };
-  delete env.LIMITCAST_LICENSE;
   const bin = fileURLToPath(new URL('../bin/limitcast.mjs', import.meta.url));
   const free = spawnSync('node', [bin, 'report', '--why'], { env });
   assert.equal(free.status, 0);

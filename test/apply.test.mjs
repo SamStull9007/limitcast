@@ -176,7 +176,6 @@ test('plugins, transcript cwd, and free --apply without a transcript', () => {
   mkdirSync(join(claudeDir, 'projects', 'p'), { recursive: true });
   writeFileSync(join(claudeDir, 'projects', 'p', 's.jsonl'), '');
   const env = { ...process.env, CLAUDE_CONFIG_DIR: claudeDir, LIMITCAST_STATE: tmp('lc-gate-st-'), CODEX_HOME: tmp('lc-gate-cx-') };
-  delete env.LIMITCAST_LICENSE;
   const bin = fileURLToPath(new URL('../bin/limitcast.mjs', import.meta.url));
   assert.match(execFileSync('node', [bin, 'trim', '--apply'], { env }).toString(), /needs one Claude Code session first/);
 });

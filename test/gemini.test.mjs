@@ -73,6 +73,13 @@ test('geminiRoot follows GEMINI_CLI_HOME, as the Gemini CLI does', () => {
 test('readUsage reads Gemini CLI chats, labels the project from projects.json, and leaves cost unpriced', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'lc-gem-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
+  // readUsage saves its cache under the state folder: keep that out of the real one.
+  const state = process.env.LIMITCAST_STATE;
+  process.env.LIMITCAST_STATE = join(home, 'state');
+  t.after(() => {
+    if (state === undefined) delete process.env.LIMITCAST_STATE;
+    else process.env.LIMITCAST_STATE = state;
+  });
   const gem = join(home, '.gemini');
   mkdirSync(join(gem, 'tmp', 'myapp', 'chats'), { recursive: true });
   writeFileSync(join(gem, 'projects.json'), JSON.stringify({ projects: { '/work/myapp': 'myapp' } }));

@@ -89,7 +89,6 @@ test.describe({ concurrency: 1 }, () => {
       used,
       startup,
       days: 7,
-      pro: true,
     });
     assert.deepEqual(r.unused, ['office-word']);
     assert.match(r.text, /office-word/);

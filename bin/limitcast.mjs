@@ -564,7 +564,7 @@ if (cmd === '_optimize-hook') {
   }
 } else if (cmd === 'subagent-receipt') {
   // SubagentStop hook: price the finished subagent against the 5-hour window and log it (for budgets and results).
-  // Pro shows the receipt to the user (systemMessage, never the model). Internal agents (empty type) are skipped.
+  // The receipt is shown to the user (systemMessage, never the model). Internal agents (empty type) are skipped.
   try {
     const hook = JSON.parse(readStdin());
     // Claude Code and Codex send snake_case; Grok sends `sessionId` and `subagentType`. Every host clears the duplicate hold
@@ -916,7 +916,6 @@ if (cmd === '_optimize-hook') {
   const dir = args.find((a) => !a.startsWith('-')) ?? memoryDir();
   console.log(memoryReport(scanMemory(dir), dir));
 } else if (cmd === 'report' || cmd === 'trim') {
-  const pro = true;
   const since = now - days() * 86400_000;
   if (cmd === 'report' && (args.includes('--json') || args.includes('--csv'))) {
     // Scripts and spreadsheets: flat rows from the local logs. Same period flags as the Markdown report.
@@ -947,7 +946,7 @@ if (cmd === '_optimize-hook') {
   }
   const monthSince = now - 30 * 86400_000;
   if (cmd === 'trim' && args[0] === 'keep') {
-    // The keep-list: servers and skills `trim --apply` never touches (Claude, Codex and Grok). Free to manage; apply is Pro.
+    // The keep-list: servers and skills `trim --apply` never touches (Claude, Codex and Grok).
     const drop = args[1] === '--remove';
     const names = args
       .slice(drop ? 2 : 1)
@@ -986,7 +985,6 @@ if (cmd === '_optimize-hook') {
       usedMonth: usedCodexMonth,
       startup: await codexStartup(),
       days: days(),
-      pro,
       keep: getKeep(),
     });
     if (args.includes('--apply')) {
@@ -1028,7 +1026,6 @@ if (cmd === '_optimize-hook') {
       usedMonth: days() >= 30 ? null : grokUsedServers(monthSince),
       startup: grokStartup(),
       days: days(),
-      pro,
       keep: getKeep(),
     });
     if (args.includes('--apply')) {
@@ -1135,9 +1132,7 @@ if (cmd === '_optimize-hook') {
         const s = loadOverhead();
         // The daily rollup keeps the value record current; a session-start hook must not scan transcripts itself.
         const week = valuePeriod(loadValue(), since, now);
-        lines.push(
-          weeklyLine(resultsStats({ now, days: 7, samples, blocks: loadBlocks(since), pro: true }), s ? savedPerSession(s) : null, week.tokens),
-        );
+        lines.push(weeklyLine(resultsStats({ now, days: 7, samples, blocks: loadBlocks(since) }), s ? savedPerSession(s) : null, week.tokens));
       }
       if (lines.length) console.log(JSON.stringify({ systemMessage: lines.join('\n') }));
     } else if (!latest) console.log(`No interactive ${host === 'claude' ? 'Claude Code' : host === 'codex' ? 'Codex' : 'Grok'} session found yet.`);
@@ -1154,24 +1149,20 @@ if (cmd === '_optimize-hook') {
     forTerminal(s ? savedSummary(s, await countInteractiveSince(claudeRoot(), s.first.at)) : 'Nothing measured yet. Run `limitcast trim` first.'),
   );
 } else if (cmd === 'results') {
-  // Historical previews remain separate from applied controls.
-  const pro = true;
   const since = now - days() * 86400_000;
   let saved = '';
   let perSession = null;
   /** @type {{first:number, last:number}|null} */
   let start = null;
-  if (pro) {
-    const latest = await latestInteractiveTranscript(claudeRoot());
-    if (latest) recordOverhead(snapshot(latest));
-    const s = loadOverhead();
-    start = s ? { first: s.first.chars, last: s.last.chars } : null;
-    perSession = s ? savedPerSession(s) : null;
-    saved =
-      s && !args.includes('--share')
-        ? savedSummary(s, 0).split('\n')[0] // the per-session drop; the value section above has the totals
-        : 'Run `limitcast trim` once to record your starting context, then check back here.';
-  }
+  const latest = await latestInteractiveTranscript(claudeRoot());
+  if (latest) recordOverhead(snapshot(latest));
+  const s = loadOverhead();
+  start = s ? { first: s.first.chars, last: s.last.chars } : null;
+  perSession = s ? savedPerSession(s) : null;
+  saved =
+    s && !args.includes('--share')
+      ? savedSummary(s, 0).split('\n')[0] // the per-session drop; the value section above has the totals
+      : 'Run `limitcast trim` once to record your starting context, then check back here.';
   const samples = [...load(since), ...(await readCodex(since)), ...grokHistory(since, now)];
   const blocks = loadBlocks(since);
   const usage = await readUsage(Math.min(since - days() * 86400_000, now - KEEP_MS), {}); // one read feeds both below
@@ -1180,14 +1171,13 @@ if (cmd === '_optimize-hook') {
   const insight = periodInsights({ value, usage: usage.filter((u) => u.t >= since - days() * 86400_000), blocks, since, until: now });
   if (args.includes('--share'))
     console.log(
-      resultsShare(resultsStats({ now, days: days(), samples, blocks, pro }), {
+      resultsShare(resultsStats({ now, days: days(), samples, blocks }), {
         days: days(),
-        pro,
         savedPerSession: perSession,
         notResent: totals.tokens,
       }) +
         '\n' +
-        insightsShare(insight, pro),
+        insightsShare(insight),
     );
   else if (args.includes('--html')) {
     // results, the current windows and the burn report on one page, opened in the browser.
@@ -1197,15 +1187,14 @@ if (cmd === '_optimize-hook') {
       { since, now },
     ).replace(/^(#{1,2}) /gm, '#$1 ');
     const md = [
-      insightsReport(insight, pro),
+      insightsReport(insight),
       resultsReport({
         now,
         days: days(),
         samples,
         blocks,
-        pro,
         saved,
-        value: valueSection(totals, { now, pro, start }),
+        value: valueSection(totals, { now, start }),
         subagents: loadSubagents(since),
       }),
       '## Right now',
@@ -1229,22 +1218,21 @@ if (cmd === '_optimize-hook') {
     console.log(
       forTerminal(
         [
-          insightsReport(insight, pro),
+          insightsReport(insight),
           resultsReport({
             now,
             days: days(),
             samples,
             blocks,
-            pro,
             saved,
-            value: valueSection(totals, { now, pro, start }),
+            value: valueSection(totals, { now, start }),
             subagents: loadSubagents(since),
           }),
         ].join('\n\n'),
       ),
     );
 } else if (cmd === 'notify') {
-  // Desktop notifications from the status line (Pro, opt-in).
+  // Desktop notifications from the status line (opt-in).
   const what = args[0];
   if (what === 'ntfy' || what === 'webhook') {
     // Phone (ntfy) or Slack/Discord: every notification also goes there; setting one turns notifications on.
@@ -1408,8 +1396,12 @@ function saveHealth(checks) {
   } catch {
     /* first check */
   }
-  mkdirSync(stateDir(), { recursive: true });
-  writeFileSync(file, JSON.stringify({ at: now, failed }));
+  try {
+    mkdirSync(stateDir(), { recursive: true });
+    writeFileSync(file, JSON.stringify({ at: now, failed }));
+  } catch {
+    /* read-only state: the checks still print and the notice below still fires for this run */
+  }
   const fresh = failed.filter((l) => !before.includes(l));
   if (fresh.length && notifyEnabled()) send(`limitcast needs a fix: ${fresh[0]} Run: limitcast doctor`);
   return failed;

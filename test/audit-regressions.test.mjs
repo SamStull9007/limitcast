@@ -217,10 +217,10 @@ test('Codex usage supports flat, spaced namespace and completion records; absent
   assert.deepEqual([...used].sort(), ['completed', 'flat', 'spaced']);
   assert.equal(used.complete, true);
   const servers = [{ name: 'unused', enabled: true }];
-  assert.deepEqual(codexTrimReport({ servers, used, startup: null, days: 30, pro: true }).unused, ['unused']);
+  assert.deepEqual(codexTrimReport({ servers, used, startup: null, days: 30 }).unused, ['unused']);
   writeFileSync(path, '{torn');
-  assert.deepEqual(codexTrimReport({ servers, used: await codexUsedServers(0, dir), startup: null, days: 30, pro: true }).unused, []);
-  assert.deepEqual(codexTrimReport({ servers, used: await codexUsedServers(0, join(dir, 'absent')), startup: null, days: 30, pro: true }).unused, []);
+  assert.deepEqual(codexTrimReport({ servers, used: await codexUsedServers(0, dir), startup: null, days: 30 }).unused, []);
+  assert.deepEqual(codexTrimReport({ servers, used: await codexUsedServers(0, join(dir, 'absent')), startup: null, days: 30 }).unused, []);
 });
 
 test('optimizer updates ignore a broken settings file and do not rewrite an unchanged state', () => {

@@ -168,7 +168,6 @@ test('install --alerts adds one SessionStart hook; uninstall removes only it', (
 
 test('CLI: drift and saved are free; empty drift hooks stay silent', () => {
   const env = { ...process.env, LIMITCAST_STATE: tmp('lc-cli-drift-'), CLAUDE_CONFIG_DIR: tmp('lc-cli-cc-') };
-  delete env.LIMITCAST_LICENSE;
   const bin = fileURLToPath(new URL('../bin/limitcast.mjs', import.meta.url));
   assert.equal(execFileSync('node', [bin, 'drift', '--hook'], { env }).toString(), '');
   assert.match(execFileSync('node', [bin, 'drift'], { env }).toString(), /No interactive Claude Code session/);

@@ -100,7 +100,7 @@ test('HTML: headings, lists, tables with right-aligned numbers, escaped text', (
   assert.match(html, /<pre>win {2}5h<\/pre>/);
 });
 
-test('model guard: a tight window runs new Claude subagents on Sonnet; explicit preview only records it', async () => {
+test('model guard: a tight window runs new Claude subagents on Sonnet', async () => {
   const state = tmp('lc-switch-');
   const prev = process.env.LIMITCAST_STATE;
   process.env.LIMITCAST_STATE = state;
@@ -118,17 +118,15 @@ test('model guard: a tight window runs new Claude subagents on Sonnet; explicit 
     assert.match(d.reason, /Claude 5h limit is 96% used; this subagent runs on Sonnet/);
     assert.equal((await runGuard(hook('opus'), now, 30)).updatedInput.model, 'sonnet');
     assert.equal(await runGuard(hook('haiku'), now, 30), null); // an explicit cheaper model is left alone
-    assert.equal(await runGuard(hook(), now, 30, { preview: true }), null);
     const log = readFileSync(join(state, 'guard.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
     assert.deepEqual(
       log.map((b) => [b.kind, b.from, Boolean(b.shadow)]),
       [
         ['switch', 'default', false],
         ['switch', 'opus', false],
-        ['switch', 'default', true],
       ],
     );
-    const st = resultsStats({ now, days: 7, samples: [], blocks: log, pro: true });
+    const st = resultsStats({ now, days: 7, samples: [], blocks: log });
     assert.deepEqual([st.switches, st.outcomes.length], [2, 0]); // switches aren't blocks
   } finally {
     process.env.LIMITCAST_STATE = prev;
@@ -140,7 +138,6 @@ test('model guard: a tight window runs new Claude subagents on Sonnet; explicit 
 test('CLI: free features and the status line hint when wrapping a status line', () => {
   const state = tmp('lc-act-');
   const env = { ...process.env, LIMITCAST_STATE: state, CODEX_HOME: join(state, 'nocodex'), GROK_HOME: join(state, 'nogrok') };
-  delete env.LIMITCAST_LICENSE;
   const bin = fileURLToPath(new URL('../bin/limitcast.mjs', import.meta.url));
   assert.match(execFileSync('node', [bin, 'notify', 'off'], { env }).toString(), /Notifications are off/);
   assert.match(execFileSync('node', [bin, 'results', '--html', '--no-open', '--out', join(state, 'dashboard.html')], { env }).toString(), /Wrote/);

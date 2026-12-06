@@ -341,7 +341,7 @@ test('trim: the start-context measure skips subagent sessions and uses the first
   writeFileSync(join(day, 'rollout-child.jsonl'), rows({ thread_source: 'subagent', source: { subagent: {} } }, 90_000)); // the newest
   const startup = await codexStartup(join(day, '..', '..', '..'));
   assert.deepEqual(startup, { agentsMd: 4000, base: 8000, first: 31_000 });
-  const report = codexTrimReport({ servers: [], used: new Set(), startup, days: 7, pro: true });
+  const report = codexTrimReport({ servers: [], used: new Set(), startup, days: 7 });
   assert.match(
     report.text,
     /Your latest Codex session started with 31\.0k tokens on its first call \(measured\): ~1\.0k of AGENTS\.md \(your instruction files\), ~2\.0k of Codex's own instructions/,
@@ -366,7 +366,7 @@ test('trim: the start-context measure skips subagent sessions and uses the first
   const g = grokStartup(root);
   assert.deepEqual(g, { prompt: 8000, tools: 40_000, agentsMd: 16_000 });
   assert.match(
-    grokTrimReport({ servers: [], used: new Set(), startup: g, days: 7, pro: true }).text,
+    grokTrimReport({ servers: [], used: new Set(), startup: g, days: 7 }).text,
     /~2\.0k tokens of system prompt, ~10\.0k of tool definitions and ~4\.0k of instruction files \(about 16\.0k in all, estimated from file sizes\)/,
   );
   assert.equal(grokStartup(join(root, 'none')), null);

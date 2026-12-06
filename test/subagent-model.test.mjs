@@ -54,19 +54,15 @@ test('a pinned type runs on its model when the spawn names none; an explicit mod
   assert.equal(await runGuard(spawn({ subagent_type: 'Plan' }), NOW, 30), null); // not pinned
 });
 
-test('a free preview records what it would have done and changes nothing; Pro records the real thing', async () => {
+test('a model pin is recorded as a block', async () => {
   fresh();
   setSubagentModel('Explore', 'haiku');
   const since = NOW - 60_000;
-  assert.equal(await runGuard(spawn({ subagent_type: 'Explore' }), NOW, 30, { preview: true }), null);
   await runGuard(spawn({ subagent_type: 'Explore' }), NOW, 30);
   const blocks = loadBlocks(since).filter((b) => b.kind === 'default');
   assert.deepEqual(
     blocks.map((b) => [Boolean(b.shadow), b.type, b.from, b.to]),
-    [
-      [true, 'Explore', 'default', 'haiku'],
-      [false, 'Explore', 'default', 'haiku'],
-    ],
+    [[false, 'Explore', 'default', 'haiku']],
   );
 });
 
@@ -90,7 +86,6 @@ test('CLI: subagent-model is free, validates, lists and removes', () => {
     XDG_CONFIG_HOME: tmp('lc-model-cli-xdg-'),
     GROK_HOME: tmp('lc-model-cli-grok-'),
   };
-  delete env.LIMITCAST_LICENSE;
   const bin = fileURLToPath(new URL('../bin/limitcast.mjs', import.meta.url));
   const run = (...a) => spawnSync('node', [bin, 'subagent-model', ...a], { env });
   assert.equal(run('Explore', 'haiku').status, 0); // no key required

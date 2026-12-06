@@ -6,7 +6,6 @@ test('new free users get an explicit, read-only path with all features free', ()
   const text = onboardingReport({
     checks: [],
     features: { statusLine: false, guard: false, alerts: false },
-    pro: false,
     contextTokens: null,
     providers: [],
   });
@@ -22,7 +21,6 @@ test('configured users see their personal finding and runtime verification limit
   const text = onboardingReport({
     checks: [{ ok: true, line: 'setup readable' }],
     features: { statusLine: true, guard: true, alerts: true },
-    pro: true,
     contextTokens: 1234,
     providers: ['Claude Code', 'Codex'],
   });

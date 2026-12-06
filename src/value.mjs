@@ -166,10 +166,8 @@ export function valueTotals(v) {
     watched: hits.filter((h) => !h.unseen).length,
     leads,
     blocked: blocks.filter((b) => !b.shadow).length,
-    previewed: blocks.filter((b) => b.shadow).length,
     confirmed: blocks.filter((b) => b.outcome === 'hit').length,
     switched: Object.values(v.switches ?? {}).filter((s) => !s.shadow).length,
-    switchPreviewed: Object.values(v.switches ?? {}).filter((s) => s.shadow).length,
     calib: v.calib ?? null,
     limitChange: v.limitChange ?? null,
     // Against the 5-hour limit: each session wrote its smaller start once and re-read it on every call.
@@ -208,10 +206,10 @@ export function valuePeriod(v, since, until) {
 /**
  * The "since you installed" section at the top of `limitcast results`.
  * @param {ReturnType<typeof valueTotals>} t
- * @param {{now:number, pro:boolean, start?:{first:number, last:number}|null}} o
+ * @param {{now:number, start?:{first:number, last:number}|null}} o
  *   start: controllable starting context, in characters, the first time it was measured and now
  */
-export function valueSection(t, { now, pro, start = null }) {
+export function valueSection(t, { now, start = null }) {
   if (!t.since) return '';
   const days = Math.max(1, Math.round((now - t.since) / 86400_000));
   const out = [`## Since limitcast started watching (${new Date(t.since).toLocaleDateString()}, ${days} day${days === 1 ? '' : 's'})`];
@@ -222,7 +220,7 @@ export function valueSection(t, { now, pro, start = null }) {
     const change = delta === 0 ? 'no change' : `${delta > 0 ? '+' : '-'}${fmtBig(Math.abs(delta))}`;
     out.push(`- The part of your starting context you control went from ~${fmtBig(from)} to ~${fmtBig(to)} tokens (${change}).`);
   }
-  if (pro && t.tokens > 0) {
+  if (t.tokens > 0) {
     const rest = Number.isFinite(t.contributed) ? t.sessions - t.contributed : null;
     const who =
       rest === null
@@ -235,7 +233,7 @@ export function valueSection(t, { now, pro, start = null }) {
       out.push(
         `  Against your limit: **≈ ${t.windowPct < 1 ? t.windowPct.toFixed(2) : t.windowPct.toFixed(1)}% of a 5-hour window.** From your own readings, 1% of it is about ${fmtBig(Math.round(1e6 / t.calib.fresh))} new tokens or ${fmtBig(Math.round(1e6 / t.calib.read))} cached ones, so cached context is cheap and new tokens (long sessions, subagents) are what run you out.`,
       );
-  } else if (pro && t.sessions) {
+  } else if (t.sessions) {
     out.push(`- Starting context: no smaller than when limitcast first measured it. \`limitcast trim\` shows what to cut.`);
   }
   if (t.hits) {
@@ -244,22 +242,15 @@ export function valueSection(t, { now, pro, start = null }) {
       `- **Forecast risk before ${t.leads.length} of the ${t.watched} limits it watched you approach**${avg}. (${t.hits} limits reached in all; replayed from recorded readings, not proof a notification was delivered.)`,
     );
   } else out.push('- No limit reached yet.');
-  if (pro) {
-    out.push(
-      t.blocked
-        ? `- **Stopped ${t.blocked} subagent${t.blocked === 1 ? '' : 's'}** while a window was about to run out${t.confirmed ? ` (${t.confirmed} of those windows hit 100% anyway, so the forecast was right)` : ''}.`
-        : "- The guard hasn't needed to stop a subagent yet.",
-    );
-  } else if (t.previewed) {
-    out.push(`- **Pro would have stopped ${t.previewed} subagent${t.previewed === 1 ? '' : 's'}** while a window was about to run out.`);
-  }
+  out.push(
+    t.blocked
+      ? `- **Stopped ${t.blocked} subagent${t.blocked === 1 ? '' : 's'}** while a window was about to run out${t.confirmed ? ` (${t.confirmed} of those windows hit 100% anyway, so the forecast was right)` : ''}.`
+      : "- The guard hasn't needed to stop a subagent yet.",
+  );
   if (t.limitChange && now - t.limitChange.at < 14 * 86400_000)
     out.push(`- **${limitChangeMessage(t.limitChange)}** (noticed ${new Date(t.limitChange.at).toLocaleDateString()}, from your own readings)`);
-  const moved = pro ? t.switched : t.switchPreviewed;
-  if (moved)
-    out.push(
-      `- **${pro ? 'Ran' : 'Pro would have run'} ${moved} subagent${moved === 1 ? '' : 's'} on Sonnet** instead of your main model while a window was tight.`,
-    );
+  if (t.switched)
+    out.push(`- **Ran ${t.switched} subagent${t.switched === 1 ? '' : 's'} on Sonnet** instead of your main model while a window was tight.`);
   return out.join('\n');
 }
 

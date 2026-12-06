@@ -86,10 +86,15 @@ function readSeen() {
   }
 }
 
-/** @param {string} v */
+/** Remember the version shown. False when the state folder cannot be written (read-only home): callers then stay quiet. @param {string} v */
 function markSeen(v) {
-  mkdirSync(stateDir(), { recursive: true });
-  writeAtomic(seenFile(), `${v}\n`);
+  try {
+    mkdirSync(stateDir(), { recursive: true });
+    writeAtomic(seenFile(), `${v}\n`);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -104,7 +109,7 @@ export function upgradeNote(current) {
     return null;
   }
   if (!isNewer(current, seen)) return null;
-  markSeen(current);
+  if (!markSeen(current)) return null; // it could not be remembered, so it would repeat on every run
   return `limitcast is now ${current} (it was ${seen}). What changed: limitcast whatsnew`;
 }
 
@@ -119,11 +124,7 @@ export function whatsNew(current, log = readChangelog()) {
   const seen = readSeen();
   let notes = notesSince(log, seen && !isNewer(seen, current) ? seen : null, current);
   if (!notes.length) notes = notesSince(log, null, current);
-  try {
-    markSeen(current);
-  } catch {
-    /* read-only state: the notes still print */
-  }
+  markSeen(current); // read-only state: the notes still print
   const shown = notes.slice(0, 5);
   const more =
     notes.length > shown.length

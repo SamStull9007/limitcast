@@ -89,11 +89,11 @@ export function grokStartup(root = grokRoot()) {
 }
 
 /**
- * @param {{servers:{name:string, enabled:boolean|undefined}[], used:Set<string>, usedMonth?:Set<string>|null, startup:{prompt:number, tools:number, agentsMd?:number}|null, days:number, pro:boolean, keep?:string[]}} r
+ * @param {{servers:{name:string, enabled:boolean|undefined}[], used:Set<string>, usedMonth?:Set<string>|null, startup:{prompt:number, tools:number, agentsMd?:number}|null, days:number, keep?:string[]}} r
  *   keep: the `trim keep` list; unused servers on it are reported as kept and left out of `unused`.
  *   usedMonth: normalized names used in 30 days. Servers in it stay out of `unused`.
  */
-export function grokTrimReport({ servers, used, usedMonth = null, startup, days, pro, keep = [] }) {
+export function grokTrimReport({ servers, used, usedMonth = null, startup, days, keep = [] }) {
   const on = servers.filter((s) => s.enabled !== false);
   const idle = on.filter((s) => !used.has(norm(s.name)));
   const kept = idle.filter((s) => keep.some((k) => norm(k) === norm(s.name)));
@@ -113,13 +113,12 @@ export function grokTrimReport({ servers, used, usedMonth = null, startup, days,
   if (standing.length)
     out.push('', `${standing.length} used in the last 30 days, so \`trim --apply\` leaves them on:`, ...standing.map((s) => `- ${s.name}`));
   if (!unused.length) out.push(kept.length || standing.length ? 'Nothing else to turn off.' : 'Every server that is on was used.');
-  else if (pro)
+  else
     out.push(
       ...unused.map((s) => `- ${s.name}`),
       '',
       `${usedMonth ? 'Turn the servers that have been quiet for 30 days off' : 'Turn them off'}: \`limitcast trim --grok --apply\` (backed up; \`--undo\` reverses it).`,
     );
-  else out.push(`Pro names them and turns them off for you: https://limitcast.dev/#pricing`);
   if (kept.length) out.push('', `Would keep (your keep-list): ${kept.map((s) => s.name).join(', ')}.`);
   out.push(
     '',

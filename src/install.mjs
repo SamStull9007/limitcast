@@ -475,7 +475,7 @@ function codexGuardCheck(codexPath) {
 
 /**
  * Health checks: settings wired, the node path in them still exists, data arriving, and the free distribution.
- * @param {{path?:string, codexPath?:string, samplesAgeMs:number|null, license?:ReturnType<typeof import('./license.mjs').currentLicense>}} info
+ * @param {{path?:string, codexPath?:string, samplesAgeMs:number|null}} info
  * @returns {{ok:boolean, line:string}[]}
  */
 export function doctor({ path = settingsPath(), codexPath = codexHooksPath(), samplesAgeMs }) {

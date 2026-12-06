@@ -156,7 +156,6 @@ test('CLI: duplicate spawns are held, a short idle is announced, and a fat call 
     LIMITCAST_CACHE_NOTICE_MINUTES: '5',
     LIMITCAST_CACHE_MINUTES: '60',
   };
-  delete env.LIMITCAST_LICENSE;
   delete env.LIMITCAST_ALLOW;
   const spawn = (prompt) =>
     JSON.stringify({ tool_name: 'Agent', session_id: 's1', tool_use_id: prompt, tool_input: { subagent_type: 'Explore', prompt } });
@@ -203,7 +202,6 @@ test('CLI: duplicate spawns are held, a short idle is announced, and a fat call 
 test('CLI: a per-session type cap holds the next spawn of that type and lets a resume through', () => {
   const state = tmp('lc-type-cap-');
   const env = { ...process.env, LIMITCAST_STATE: state, XDG_CONFIG_HOME: tmp('lc-type-xdg-') };
-  delete env.LIMITCAST_LICENSE;
   delete env.LIMITCAST_ALLOW;
   const run = (args, input = '') => execFileSync('node', [bin, ...args], { env, input });
   assert.match(run(['budget', 'type', 'general-purpose', '1']).toString(), /at most 1/);

@@ -14,6 +14,7 @@ import { budgetSpent, receiptMessage, subagentUsage, windowStart } from '../src/
 
 const tmp = (p) => mkdtempSync(join(tmpdir(), p));
 process.env.GROK_HOME = tmp('lc-pro11-grok-'); // install() wraps Grok when ~/.grok exists
+process.env.LIMITCAST_STATE = tmp('lc-pro11-state-'); // install() records its edits here, never in the real install-state.json
 const bin = fileURLToPath(new URL('../bin/limitcast.mjs', import.meta.url));
 const M = 60_000;
 const D = 86400_000;
@@ -113,25 +114,21 @@ test('install --guard adds the prompt check and receipts; uninstall removes them
 test('results: cold-cache holds and subagent totals', () => {
   const now = Date.now();
   const cold = { t: now - M, kind: 'cold', src: 'claude', win: '5h', pct: 1.8, wall: now, reset: now, tokens: 300_000 };
-  const st = resultsStats({ now, days: 7, samples: [], blocks: [cold, { ...cold, kind: 'budget' }], pro: true });
+  const st = resultsStats({ now, days: 7, samples: [], blocks: [cold, { ...cold, kind: 'budget' }] });
   assert.deepEqual([st.colds, st.coldPct, st.budgets, st.outcomes.length], [1, 1.8, 1, 0]);
   const subagents = [
     { t: now, calls: 10, fresh: 0, read: 0, pct: 1.5 },
     { t: now, calls: 40, fresh: 0, read: 0, pct: 4 },
   ];
-  const text = resultsReport({ now, days: 7, samples: [], blocks: [cold], pro: true, saved: null, subagents });
+  const text = resultsReport({ now, days: 7, samples: [], blocks: [cold], saved: null, subagents });
   assert.match(text, /2 subagents finished, ≈5\.5% of a 5-hour window in all; the biggest ≈4\.0%\./);
   assert.match(text, /Held 1 message sent after the prompt cache had expired/);
-  const free = resultsReport({ now, days: 7, samples: [], blocks: [{ ...cold, shadow: true }], pro: false, saved: null, subagents });
-  assert.match(free, /Pro would have held 1 message/);
 });
 
-test('CLI hooks: a Pro prompt is held once, then goes through; a receipt is shown and logged', () => {
+test('CLI hooks: a cold-cache prompt is held once, then goes through; a receipt is shown and logged', () => {
   const state = tmp('lc-cli11-');
   const env = { ...process.env, LIMITCAST_STATE: state, XDG_CONFIG_HOME: tmp('lc-cli11-cfg-') };
-  delete env.LIMITCAST_LICENSE;
   delete env.LIMITCAST_ALLOW;
-  execFileSync('node', [bin, 'trial'], { env });
   writeFileSync(
     join(state, 'value.json'),
     JSON.stringify({ since: 1, scanned: 0, sessions: {}, hits: {}, blocks: {}, calib: { ...calib, n: 40, at: 1 } }),
@@ -160,7 +157,7 @@ test('CLI hooks: a Pro prompt is held once, then goes through; a receipt is show
   assert.match(execFileSync('node', [bin, 'budget', 'subagents', 'off'], { env }).toString(), /No subagent budget/);
 });
 
-test('guard: holds a new Claude subagent once the budget is spent (Pro), only logs it in preview', async () => {
+test('guard: holds a new Claude subagent once the budget is spent', async () => {
   const { runGuard } = await import('../src/guard.mjs');
   const { logSubagent, setBudget } = await import('../src/subagents.mjs');
   const prev = process.env.LIMITCAST_STATE;
@@ -172,7 +169,6 @@ test('guard: holds a new Claude subagent once the budget is spent (Pro), only lo
     assert.equal(await runGuard(hook, now, 30), null); // no budget set
     setBudget(5);
     assert.match(await runGuard(hook, now, 30), /subagents have used ≈6\.0% of this 5-hour window, over your 5% budget/);
-    assert.equal(await runGuard(hook, now, 30, { preview: true }), null);
     assert.equal(await runGuard({ ...hook, tool_name: 'spawn_subagent' }, now, 30), null); // Grok: not Claude's window
     setBudget(10);
     assert.equal(await runGuard(hook, now, 30), null);

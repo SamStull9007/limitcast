@@ -76,7 +76,6 @@ test('CLI: memory prints the sweep, and doctor shows the memory line for this pr
     LIMITCAST_STATE: tmp('lc-state-'),
     CLAUDE_CONFIG_DIR: tmp('lc-cc-'),
   };
-  delete env.LIMITCAST_LICENSE;
   const run = (...a) => spawnSync('node', [bin, ...a], { env, cwd, encoding: 'utf8' });
   assert.match(run('memory').stdout, /No auto-memory index/);
   assert.doesNotMatch(run('doctor').stdout, /Memory/);

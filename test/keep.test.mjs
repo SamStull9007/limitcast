@@ -54,7 +54,7 @@ test('keep-list: Codex and Grok reports leave kept servers out of what --apply t
     { name: 'ego-browser', enabled: undefined },
     { name: 'figma', enabled: true },
   ];
-  const r = { servers, used: new Set(), startup: null, days: 7, pro: true, keep: ['ego_browser'] };
+  const r = { servers, used: new Set(), startup: null, days: 7, keep: ['ego_browser'] };
   for (const out of [codexTrimReport(r), grokTrimReport(r)]) {
     assert.deepEqual(out.unused, ['figma']);
     assert.deepEqual(out.kept, ['ego-browser']);
@@ -127,7 +127,6 @@ test('Codex trim: a server used in 30 days is not what --apply turns off', () =>
     usedMonth: new Set(['demo51_mcp']),
     startup: null,
     days: 7,
-    pro: true,
   });
   assert.deepEqual(out.standing, ['demo51-mcp']);
   assert.deepEqual(out.unused, ['node_repl']);

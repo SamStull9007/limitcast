@@ -68,7 +68,7 @@ test('apply backs up and undo restores the file exactly, keeping its permissions
   }
 });
 
-test('used servers and startup sizes come from the rollouts; the report names unused ones for Pro', async () => {
+test('used servers and startup sizes come from the rollouts; the report names unused ones', async () => {
   const root = tmp('lc-cxs-');
   mkdirSync(join(root, '2026', '10', '25'), { recursive: true });
   const rows = [
@@ -82,11 +82,8 @@ test('used servers and startup sizes come from the rollouts; the report names un
   assert.deepEqual([...used].sort(), ['node_repl', 'tool_router']);
   assert.deepEqual(await codexStartup(root), { agentsMd: 4000, base: 8000 });
   const servers = codexServers(TOML);
-  const pro = codexTrimReport({ servers, used: new Set(['node_repl']), startup: { agentsMd: 4000, base: 8000 }, days: 7, pro: true });
-  assert.deepEqual(pro.unused, ['tool-router']); // grist is already off
-  assert.match(pro.text, /~1\.0k tokens of AGENTS\.md/);
-  assert.match(pro.text, /2 on, 1 not used in 7 days\n- tool-router/);
-  const free = codexTrimReport({ servers, used: new Set(), startup: null, days: 7, pro: false });
-  assert.doesNotMatch(free.text, /tool-router/);
-  assert.match(free.text, /Pro names them/);
+  const report = codexTrimReport({ servers, used: new Set(['node_repl']), startup: { agentsMd: 4000, base: 8000 }, days: 7 });
+  assert.deepEqual(report.unused, ['tool-router']); // grist is already off
+  assert.match(report.text, /~1\.0k tokens of AGENTS\.md/);
+  assert.match(report.text, /2 on, 1 not used in 7 days\n- tool-router/);
 });
