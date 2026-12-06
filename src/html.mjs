@@ -69,6 +69,101 @@ export function mdToHtml(md) {
   return out.join('\n');
 }
 
+/** @param {string} s */
+function parseNum(s) {
+  const m = /^(-?\d+(?:\.\d+)?)([kMB])?%?$/.exec(s.replace(/[$,]/g, '').trim());
+  if (!m) return null;
+  const n = Number(m[1]);
+  const mult = m[2] === 'B' ? 1e9 : m[2] === 'M' ? 1e6 : m[2] === 'k' ? 1e3 : 1;
+  return n * mult;
+}
+
+/** Keep the last two folders when a path does not fit beside its bar. @param {string} s */
+function shortLabel(s) {
+  const t = s.trim();
+  const parts = t.split('/').filter(Boolean);
+  const tail = parts.length >= 2 ? parts.slice(-2).join('/') : t;
+  return tail.length <= 34 ? tail : `…${tail.slice(-33)}`;
+}
+
+/** @param {string[]} labels @param {number[]} values @param {string[]} texts */
+function barChart(labels, values, texts) {
+  const max = Math.max(1, ...values);
+  const dates = labels.every((l) => /^\d{4}-\d{2}-\d{2}$/.test(l));
+  const font = 'ui-sans-serif, system-ui, sans-serif';
+  if (dates) {
+    const w = 860;
+    const plotH = 108;
+    const base = 16 + plotH;
+    const h = base + 22;
+    const n = values.length;
+    const gap = n > 20 ? 2 : 5;
+    const bw = (w - gap * Math.max(0, n - 1)) / n;
+    const step = n <= 16 ? 1 : Math.ceil(n / 8);
+    const marks = values.map((v, i) => {
+      const bh = Math.max(2, (v / max) * plotH);
+      const x = i * (bw + gap);
+      const rect = `<rect x="${x.toFixed(1)}" y="${(base - bh).toFixed(1)}" width="${Math.max(1, bw - 0.4).toFixed(1)}" height="${bh.toFixed(1)}" rx="2" fill="#adf26b"/>`;
+      const show = i % step === 0 || i === n - 1;
+      const tick = show
+        ? `<text x="${(x + bw / 2).toFixed(1)}" y="${h - 6}" fill="#a8b2bc" font-size="11" font-family="${font}" text-anchor="middle">${esc(labels[i].slice(5))}</text>`
+        : '';
+      return rect + tick;
+    });
+    const axis = `<line x1="0" y1="${base}" x2="${w}" y2="${base}" stroke="#30363d" stroke-width="1"/>`;
+    return `<svg class="bars" viewBox="0 0 ${w} ${h}" role="img" aria-label="Values by day">${axis}${marks.join('')}</svg>`;
+  }
+  const rowH = 28;
+  const barX = 248;
+  const barMax = 430;
+  const rows = values.map((v, i) => {
+    const y = i * rowH;
+    const bw = Math.max(2, (v / max) * barMax);
+    const label = `<text x="0" y="${y + 18}" fill="#c5ced6" font-size="12" font-family="${font}">${esc(shortLabel(labels[i]))}</text>`;
+    const rect = `<rect x="${barX}" y="${y + 7}" width="${bw.toFixed(1)}" height="14" rx="3" fill="#adf26b"/>`;
+    const value = `<text x="${(barX + bw + 8).toFixed(1)}" y="${y + 18}" fill="#edf1f4" font-size="12" font-family="${font}">${esc(texts[i])}</text>`;
+    return label + rect + value;
+  });
+  const width = barX + barMax + 78;
+  return `<svg class="bars" viewBox="0 0 ${width} ${values.length * rowH}" role="img" aria-label="Compared values">${rows.join('')}</svg>`;
+}
+
+/** Draw a bar chart above the first table when every row has a comparable number. @param {string} html */
+function withCharts(html) {
+  const body = /<tbody>([\s\S]*?)<\/tbody>/.exec(html);
+  if (!body) return html;
+  const rows = [...body[1].matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((m) =>
+    [...m[1].matchAll(/<td([^>]*)>([\s\S]*?)<\/td>/g)].map((c) => ({
+      num: /class="num"/.test(c[1]),
+      text: c[2].replace(/<[^>]+>/g, '').trim(),
+    })),
+  );
+  if (rows.length < 2) return html;
+  const col = rows[0].findIndex((c) => c.num);
+  if (col < 0) return html;
+  const values = rows.map((r) => parseNum(r[col]?.text ?? ''));
+  if (values.some((v) => v === null)) return html;
+  const texts = rows.map((r) => r[col]?.text ?? '');
+  return html.replace('<div class="table">', `${barChart(labelsOf(rows), /** @type {number[]} */ (values), texts)}<div class="table">`);
+}
+
+/** @param {{text:string}[][]} rows */
+const labelsOf = (rows) => rows.map((r) => r[0]?.text ?? '');
+
+/** One card per heading, with a chart on each comparable table. @param {string} html */
+function panelize(html) {
+  const parts = html.split(/(?=<h[123]>)/).filter((p) => p.trim());
+  if (!parts.length) return '';
+  const blocks = parts.map((p, i) => {
+    const heading = /<h[123]>([\s\S]*?)<\/h[123]>/.exec(p);
+    const body = p.replace(/<h[123]>[\s\S]*?<\/h[123]>/, '').trim();
+    const followed = i < parts.length - 1;
+    if (!body && heading && followed) return `<p class="report-kicker">${heading[1]}</p>`;
+    return `<article class="card report-card">${withCharts(p)}</article>`;
+  });
+  return `<div class="report-grid">${blocks.join('')}</div>`;
+}
+
 /**
  * @param {string} md
  * @param {{title:string, generated:string, overview?:string}} o
@@ -81,10 +176,7 @@ export function htmlPage(md, { title, generated, overview = '' }) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
 <style>
-:root { --bg: #fbfaf7; --fg: #1d1c1a; --muted: #5f5c55; --line: #e4e0d8; --card: #ffffff; --accent: #c2410c; --code-bg: #f1ede6; }
-@media (prefers-color-scheme: dark) {
-  :root { --bg: #141312; --fg: #eeeae2; --muted: #a8a399; --line: #2c2a27; --card: #1b1a18; --accent: #f97316; --code-bg: #24221f; color-scheme: dark; }
-}
+:root { --bg: #101214; --fg: #edf1f4; --muted: #a8b2bc; --line: #30363d; --card: #181c21; --accent: #adf26b; --code-bg: #0b0e10; color-scheme: dark; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
 main { max-width: 860px; margin: 0 auto; padding: 32px max(16px, env(safe-area-inset-right, 0px)) 64px max(16px, env(safe-area-inset-left, 0px)); }
@@ -105,60 +197,60 @@ th { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color
 .stat { font-variant-numeric: tabular-nums; font-size: 1.6rem; letter-spacing: -0.03em; margin: 0 0 6px; }
 table.day-table { position: absolute; width: 1px; height: 1px; min-width: 0; overflow: hidden; clip: rect(0 0 0 0); }
 footer { margin-top: 48px; color: var(--muted); font-size: 0.9rem; }
-body.app { background: #0c0d10; color: #f4f1ea; font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+body.app { background: #101214; color: #edf1f4; font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
 body.app p, body.app li { max-width: none; }
 body.app .shell { display: flex; min-height: 100vh; }
-body.app .side { width: 228px; flex: none; background: #101114; border-right: 1px solid #26282e; padding: 18px 12px 16px; position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; }
-body.app .brand { display: flex; align-items: center; gap: 8px; color: #ff6a1a; font-weight: 700; letter-spacing: -0.03em; font-size: 15px; margin: 2px 8px 18px; }
-body.app .logo { width: 22px; height: 22px; border-radius: 6px; background: #ff6a1a; color: #1a0d06; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 800; }
-body.app .nav-label { margin: 16px 10px 6px; color: #6f6c66; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; }
-body.app .side a { display: block; color: #c9c5bc; text-decoration: none; border-radius: 8px; padding: 8px 10px; margin: 1px 0; }
-body.app .side a.on { background: #2a2c33; color: #fff; }
-body.app .side a:hover { background: #22242b; color: #fff; }
-body.app .side-foot { margin-top: auto; color: #6f6c66; font-size: 12px; line-height: 1.4; padding: 10px; }
-body.app .stage { flex: 1; min-width: 0; background: #34383f; padding: 26px 28px 72px; }
+body.app .side { width: 228px; flex: none; background: #0b0e10; border-right: 1px solid #30363d; padding: 18px 12px 16px; position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; }
+body.app .brand { display: flex; align-items: center; gap: 8px; color: #adf26b; font-weight: 700; letter-spacing: -0.03em; font-size: 15px; margin: 2px 8px 18px; }
+body.app .logo { width: 22px; height: 22px; border-radius: 6px; background: #adf26b; color: #15200d; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 800; }
+body.app .nav-label { margin: 16px 10px 6px; color: #a8b2bc; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; }
+body.app .side a { display: block; color: #edf1f4; text-decoration: none; border-radius: 8px; padding: 8px 10px; margin: 1px 0; }
+body.app .side a.on { background: #172515; color: #adf26b; }
+body.app .side a:hover { background: #181c21; color: #adf26b; }
+body.app .side-foot { margin-top: auto; color: #a8b2bc; font-size: 12px; line-height: 1.4; padding: 10px; }
+body.app .stage { flex: 1; min-width: 0; background: #101214; padding: 26px 28px 72px; }
 body.app .top { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 18px; }
-body.app .kicker { margin: 0 0 2px; color: #c8c4bb; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+body.app .kicker { margin: 0 0 2px; color: #a8b2bc; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
 body.app h1 { margin: 0; border: 0; padding: 0; font-size: 32px; font-weight: 650; letter-spacing: -0.04em; line-height: 1.05; }
-body.app h2 { margin: 0; border: 0; padding: 0; color: #f4f1ea; }
-body.app .when { margin: 8px 0 0; color: #d5d1c9; font-size: 13px; }
+body.app h2 { margin: 0; border: 0; padding: 0; color: #edf1f4; }
+body.app .when { margin: 8px 0 0; color: #a8b2bc; font-size: 13px; }
 body.app .top-side { display: flex; align-items: center; gap: 12px; }
-body.app .rangebar { background: #1a1c21; border: 1px solid #32343c; border-radius: 10px; padding: 4px 4px 0; }
-body.app .pill { display: inline-block; color: #fff; font-size: 13px; font-weight: 650; padding: 6px 12px 8px; border-bottom: 2px solid #ff6a1a; }
-body.app .run { color: #ffb088; font-size: 13px; font-variant-numeric: tabular-nums; }
+body.app .rangebar { background: #181c21; border: 1px solid #30363d; border-radius: 8px; padding: 4px 4px 0; }
+body.app .pill { display: inline-block; color: #edf1f4; font-size: 13px; font-weight: 650; padding: 6px 12px 8px; border-bottom: 2px solid #adf26b; }
+body.app .run { color: #c3fa92; font-size: 13px; font-variant-numeric: tabular-nums; }
 body.app .hero-row { display: grid; grid-template-columns: minmax(260px, 0.92fr) minmax(420px, 1.5fr) minmax(210px, 0.7fr); gap: 14px; align-items: stretch; }
 body.app .mid-row { display: grid; grid-template-columns: 1.15fr 1fr 0.9fr; gap: 14px; margin-top: 14px; }
 body.app .grid.two { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 14px; margin-top: 14px; }
-body.app .card { background: #16181d; border: 1px solid #2a2d34; border-radius: 18px; padding: 16px 16px 14px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.05), 0 12px 28px rgba(0,0,0,0.18); }
+body.app .card { background: #181c21; border: 1px solid #30363d; border-radius: 12px; padding: 16px 16px 14px; }
 body.app .hero-row .card { min-height: 268px; }
 body.app .card-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-body.app .card h2 { font-size: 13px; font-weight: 600; color: #b7b3ab; }
-body.app .mark { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: #b7b3ab; border: 1px solid #3a3d46; border-radius: 999px; padding: 3px 7px; background: #121318; }
-body.app .stat { font-size: 52px; font-weight: 640; letter-spacing: -0.05em; line-height: 0.95; margin: 16px 0 8px; color: #fff; }
+body.app .card h2 { font-size: 13px; font-weight: 600; color: #a8b2bc; }
+body.app .mark { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: #adf26b; border: 1px solid #30363d; border-radius: 999px; padding: 3px 7px; background: #101214; }
+body.app .stat { font-size: 52px; font-weight: 640; letter-spacing: -0.05em; line-height: 0.95; margin: 16px 0 8px; color: #edf1f4; }
 body.app .stat.fit { font-size: 30px; line-height: 1.1; }
-body.app .sub { color: #d4d0c8; font-size: 13px; margin: 0 0 12px; }
-body.app .fine, body.app .legacy { color: #9a978f; font-size: 12px; line-height: 1.45; }
+body.app .sub { color: #edf1f4; font-size: 13px; margin: 0 0 12px; }
+body.app .fine, body.app .legacy { color: #a8b2bc; font-size: 12px; line-height: 1.45; }
 body.app .hero { display: flex; flex-direction: column; }
 body.app .hero .fine { margin-top: auto; }
-body.app .cmp { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 4px 0 12px; padding-top: 10px; border-top: 1px solid #2a2d34; }
-body.app .cmp span { display: block; color: #8e8b84; font-size: 11px; }
-body.app .cmp strong { display: block; margin-top: 2px; color: #fff; font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
+body.app .cmp { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 4px 0 12px; padding-top: 10px; border-top: 1px solid #30363d; }
+body.app .cmp span { display: block; color: #a8b2bc; font-size: 11px; }
+body.app .cmp strong { display: block; margin-top: 2px; color: #edf1f4; font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
 body.app .heat { height: 100%; display: flex; flex-direction: column; justify-content: center; }
 body.app .heat-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-body.app .heat-count { margin: 0; color: #ff6a1a; font-size: 13px; font-variant-numeric: tabular-nums; }
-body.app .heat-count strong { color: #ff6a1a; font-size: 28px; font-weight: 650; letter-spacing: -0.04em; margin-right: 4px; }
+body.app .heat-count { margin: 0; color: #adf26b; font-size: 13px; font-variant-numeric: tabular-nums; }
+body.app .heat-count strong { color: #adf26b; font-size: 28px; font-weight: 650; letter-spacing: -0.04em; margin-right: 4px; }
 body.app .heat-scroll { overflow-x: auto; margin-top: 12px; }
 body.app .heat-plot { width: max-content; margin-inline: auto; }
-body.app .heat-months { display: grid; grid-auto-flow: column; grid-auto-columns: 15px; gap: 3px; height: 14px; margin: 0 0 4px 30px; color: #b7b3ab; font-size: 10px; }
+body.app .heat-months { display: grid; grid-auto-flow: column; grid-auto-columns: 15px; gap: 3px; height: 14px; margin: 0 0 4px 30px; color: #a8b2bc; font-size: 10px; }
 body.app .heat-months span { white-space: nowrap; overflow: visible; }
 body.app .heat-body { display: flex; gap: 6px; align-items: start; }
-body.app .dows { display: grid; grid-template-rows: repeat(7, 15px); gap: 3px; width: 24px; color: #9a978f; font-size: 10px; line-height: 15px; }
+body.app .dows { display: grid; grid-template-rows: repeat(7, 15px); gap: 3px; width: 24px; color: #a8b2bc; font-size: 10px; line-height: 15px; }
 body.app .cells { display: grid; grid-template-rows: repeat(7, 15px); grid-auto-flow: column; grid-auto-columns: 15px; gap: 3px; }
-body.app .sq { width: 15px; height: 15px; border-radius: 3px; background: #2a2d34; display: block; }
-body.app .sq.lv1 { background: #6b3414; }
-body.app .sq.lv2 { background: #c45112; }
-body.app .sq.lv3 { background: #ff6a1a; }
-body.app .sq.lv4 { background: #ffd0b0; }
+body.app .sq { width: 15px; height: 15px; border-radius: 3px; background: #24282e; display: block; }
+body.app .sq.lv1 { background: #1e3320; }
+body.app .sq.lv2 { background: #3d6b28; }
+body.app .sq.lv3 { background: #7dba4a; }
+body.app .sq.lv4 { background: #adf26b; }
 body.app .ring-card { text-align: center; }
 body.app .ring-wrap { position: relative; width: 168px; height: 168px; margin: 18px auto 8px; }
 body.app .ring { width: 168px; height: 168px; display: block; }
@@ -168,14 +260,19 @@ body.app .chart-card { margin-top: 14px; }
 body.app .area { width: 100%; height: 240px; display: block; }
 body.app .card table { min-width: 0; font-size: 12.5px; }
 body.app .card th { font-size: 10px; }
-body.app .report { margin-top: 28px; background: #16181d; border: 1px solid #2a2d34; border-radius: 18px; padding: 8px 22px 22px; }
-body.app .report h1 { font-size: 26px; margin: 18px 0 8px; }
-body.app .report h2 { border-top: 1px solid #2c2f36; padding-top: 16px; margin-top: 22px; font-size: 18px; }
-body.app code, body.app pre { background: #101114; color: #f4f1ea; }
-body.app th, body.app td { border-bottom-color: #2c2f36; }
-body.app th { color: #9a978f; }
-body.app footer { color: #9a978f; }
-body.app strong { color: #ff8a3d; }
+body.app .report { margin-top: 28px; background: transparent; border: 0; padding: 0; }
+body.app .report-head { margin-bottom: 14px; }
+body.app .report-grid { display: grid; gap: 14px; }
+body.app .report-kicker { margin: 10px 0 0; color: #a8b2bc; font-size: 12px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; }
+body.app .report-card h1, body.app .report-card h2, body.app .report-card h3 { font-size: 16px; font-weight: 650; margin: 0 0 10px; border: 0; padding: 0; color: #edf1f4; }
+body.app .report-card p, body.app .report-card li { max-width: 68ch; color: #c5ced6; font-size: 13.5px; }
+body.app .report-card ul { margin: 8px 0 0; padding-left: 18px; }
+body.app .bars { width: 100%; height: auto; display: block; margin: 4px 0 12px; }
+body.app code, body.app pre { background: #0b0e10; color: #edf1f4; border: 1px solid #30363d; }
+body.app th, body.app td { border-bottom-color: #30363d; }
+body.app th { color: #a8b2bc; }
+body.app footer { color: #a8b2bc; }
+body.app strong { color: #adf26b; }
 @media (max-width: 1100px) {
   body.app .shell { display: block; }
   body.app .side { position: relative; width: auto; height: auto; }
@@ -187,7 +284,7 @@ body.app strong { color: #ff8a3d; }
 <body${overview ? ' class="app"' : ''}>
 ${
   overview
-    ? `<div class="shell"><aside class="side"><p class="brand"><span class="logo" aria-hidden="true">L</span>limitcast</p><p class="nav-label">Overview</p><a class="on" href="#overview">Overview</a><p class="nav-label">Measured</p><a href="#context">Context</a><a href="#forecast">Forecast</a><a href="#guard">Guard</a><a href="#use">Recorded use</a><a href="#report">Full report</a><p class="side-foot">On this computer. Nothing is uploaded.</p></aside><div class="stage">${overview}<section class="report" id="report">${mdToHtml(md)}<footer>Generated by limitcast on ${esc(generated)} from data on this computer. https://limitcast.dev</footer></section></div></div>`
+    ? `<div class="shell"><aside class="side"><p class="brand"><span class="logo" aria-hidden="true">L</span>limitcast</p><p class="nav-label">Overview</p><a class="on" href="#overview">Overview</a><p class="nav-label">Measured</p><a href="#context">Context</a><a href="#forecast">Forecast</a><a href="#guard">Guard</a><a href="#use">Recorded use</a><a href="#report">Readings</a><p class="side-foot">On this computer. Nothing is uploaded.</p></aside><div class="stage">${overview}<section class="report" id="report"><header class="report-head"><p class="kicker">Readings</p><h2>Behind the overview</h2></header>${panelize(mdToHtml(md))}<footer>Generated by limitcast on ${esc(generated)} from data on this computer. https://limitcast.dev</footer></section></div></div>`
     : `<main>${mdToHtml(md)}<footer>Generated by limitcast on ${esc(generated)} from data on this computer. https://limitcast.dev</footer></main>`
 }
 </body>

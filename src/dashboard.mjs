@@ -102,7 +102,7 @@ function ring(pct) {
   const r = 46;
   const c = 2 * Math.PI * r;
   const dash = (p / 100) * c;
-  return `<svg class="ring" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="${r}" fill="none" stroke="#2a2d34" stroke-width="11"/><circle cx="60" cy="60" r="${r}" fill="none" stroke="#ff6a1a" stroke-width="11" stroke-linecap="round" stroke-dasharray="${dash.toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 60 60)"/></svg>`;
+  return `<svg class="ring" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="${r}" fill="none" stroke="#30363d" stroke-width="11"/><circle cx="60" cy="60" r="${r}" fill="none" stroke="#adf26b" stroke-width="11" stroke-linecap="round" stroke-dasharray="${dash.toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 60 60)"/></svg>`;
 }
 
 /** @param {number[]} points */
@@ -120,7 +120,7 @@ function spark(points) {
     })
     .join('');
   const lastX = (3 + (points.length - 1) * step).toFixed(1);
-  return `<svg class="spark" viewBox="0 0 ${w} ${h}" aria-hidden="true"><path d="${line} L${lastX},${h} L3,${h} Z" fill="#ff6a1a" opacity="0.2"/><path d="${line}" fill="none" stroke="#ff6a1a" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" aria-hidden="true"><path d="${line} L${lastX},${h} L3,${h} Z" fill="#adf26b" opacity="0.2"/><path d="${line}" fill="none" stroke="#adf26b" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
 }
 
 /** @param {{tokens:number, events:number}[]} strip */
@@ -175,13 +175,13 @@ function areaChart(strip) {
   const grid = [0, 0.5, 1]
     .map((f) => {
       const y = yOf(max * f).toFixed(1);
-      return `<line x1="${pad}" y1="${y}" x2="${w - pad}" y2="${y}" stroke="#2e3138" stroke-width="1"/>`;
+      return `<line x1="${pad}" y1="${y}" x2="${w - pad}" y2="${y}" stroke="#30363d" stroke-width="1"/>`;
     })
     .join('');
   const avg = strip.reduce((a, d) => a + d.tokens, 0) / Math.max(1, strip.length);
   const yAvg = yOf(avg).toFixed(1);
-  const label = peak > 0 ? `<text x="${w - pad}" y="14" text-anchor="end" fill="#8e8b84" font-size="11">${esc(fmtBig(peak))}</text>` : '';
-  return `<svg class="area" viewBox="0 0 ${w} ${h}" role="img" aria-label="Daily estimated context tokens not re-sent">${grid}<line x1="${pad}" y1="${yAvg}" x2="${w - pad}" y2="${yAvg}" stroke="#ff6a1a" stroke-opacity="0.45" stroke-dasharray="3 4"/><path d="${area}" fill="#ff6a1a" opacity="0.22"/><path d="${line}" fill="none" stroke="#ff6a1a" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="3.5" fill="#ff6a1a"/>${label}</svg>`;
+  const label = peak > 0 ? `<text x="${w - pad}" y="14" text-anchor="end" fill="#a8b2bc" font-size="11">${esc(fmtBig(peak))}</text>` : '';
+  return `<svg class="area" viewBox="0 0 ${w} ${h}" role="img" aria-label="Daily estimated context tokens not re-sent">${grid}<line x1="${pad}" y1="${yAvg}" x2="${w - pad}" y2="${yAvg}" stroke="#adf26b" stroke-opacity="0.45" stroke-dasharray="3 4"/><path d="${area}" fill="#adf26b" opacity="0.22"/><path d="${line}" fill="none" stroke="#adf26b" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="3.5" fill="#adf26b"/>${label}</svg>`;
 }
 
 /** @param {ReturnType<typeof overviewModel>} model */

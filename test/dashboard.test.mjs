@@ -164,6 +164,61 @@ test('one day with a call draws one bar and an empty neighbor draws none', () =>
   assert.match(html, new RegExp(`<td>${yesterday}</td><td class="num">0</td>`));
 });
 
+test('the app report is cards and charts in the site green', () => {
+  const md = [
+    '## By day',
+    '',
+    '| | tokens |',
+    '|---|---:|',
+    '| 2026-12-01 | 1.2M |',
+    '| 2026-12-02 | 3.0k |',
+    '',
+    '## By model',
+    '',
+    '| | new tokens |',
+    '|---|---:|',
+    '| opus | 1.5B |',
+    '| sonnet | 10% |',
+    '| ~/Documents/Claude/Projects/demo51-mcp | 2.0M |',
+    `| ${'n'.repeat(40)} | 4 |`,
+    '',
+    '## Many days',
+    '',
+    '| | tokens |',
+    '|---|---:|',
+    ...Array.from({ length: 21 }, (_, i) => `| 2026-11-${String(i + 1).padStart(2, '0')} | ${i + 1}k |`),
+    '',
+    '## Window',
+    '',
+    '## Gaps',
+    '',
+    '| | n |',
+    '|---|---:|',
+    '| a | - |',
+    '| b | 2 |',
+  ].join('\n');
+  const page = htmlPage(md, { title: 't', generated: 't', overview: '<p class="ov">top</p>' });
+  assert.match(page, /#adf26b/);
+  assert.doesNotMatch(page, /#ff6a1a|#f97316|#c2410c/);
+  assert.equal((page.match(/class="bars"/g) || []).length, 3);
+  assert.match(page, /class="card report-card"/);
+  assert.match(page, /<p class="report-kicker">Window<\/p>/);
+  assert.doesNotMatch(page, /report-card"><h2>Window<\/h2><\/article>/);
+  const daily = page.match(/aria-label="Values by day"[\s\S]*?<\/svg>/g) ?? [];
+  assert.equal(daily.length, 2);
+  assert.match(daily[0], />12-01</);
+  assert.match(daily[0], />12-02</);
+  assert.match(daily[1], />11-01</);
+  assert.doesNotMatch(daily[1], />11-02</);
+  assert.match(daily[1], />11-21</);
+  const compared = page.match(/aria-label="Compared values"[\s\S]*?<\/svg>/)?.[0] ?? '';
+  assert.match(compared, />opus</);
+  assert.match(compared, />1\.5B</);
+  assert.match(compared, />Projects\/demo51-mcp</);
+  assert.doesNotMatch(compared, /Documents/);
+  assert.match(compared, /…n{5,}/);
+});
+
 test('the page puts the overview above the report inside the app shell', () => {
   const page = htmlPage('# Hi', { title: 'What Limitcast measured', generated: 't', overview: '<p class="ov">top</p>' });
   assert.match(page, /<body class="app">/);
