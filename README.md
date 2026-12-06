@@ -92,7 +92,7 @@ In this example, Claude Code is on pace to reach its five-hour limit **20 minute
 - **Burn report.** `limitcast report` breaks Claude Code, Codex, Grok, and Gemini CLI tokens down by day, project, model, and session, with API-equivalent cost.
 - **Export.** `report --json` and `report --csv` give the same usage as flat rows for scripts and spreadsheets.
 - **Where new tokens went.** `report --why` splits subagents, session starts, cache rebuilds, tool results, and model output. `report --jobs` finds the scheduled jobs that spend the most just starting.
-- **Capacity report.** `limitcast results` shows recorded consumption, applied protection decisions, forecast evidence, and an estimate of context tokens not re-sent. `results --html` opens a local dashboard.
+- **Capacity report.** `limitcast results` shows recorded consumption, applied protection decisions, forecast evidence, and an estimate of context tokens not re-sent. `results --html` opens a local page whose top is what Limitcast measured, followed by the report. Nothing is uploaded.
 
 ### Get told in time
 

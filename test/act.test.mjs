@@ -141,6 +141,9 @@ test('CLI: free features and the status line hint when wrapping a status line', 
   const bin = fileURLToPath(new URL('../bin/limitcast.mjs', import.meta.url));
   assert.match(execFileSync('node', [bin, 'notify', 'off'], { env }).toString(), /Notifications are off/);
   assert.match(execFileSync('node', [bin, 'results', '--html', '--no-open', '--out', join(state, 'dashboard.html')], { env }).toString(), /Wrote/);
+  const page = readFileSync(join(state, 'dashboard.html'), 'utf8');
+  assert.match(page, /What Limitcast measured/);
+  assert.doesNotMatch(page, /tokens saved/);
   // Free: the wrapped status line is passed through untouched, with limitcast's line under it.
   const out = execFileSync('node', [bin, 'statusline', '--', 'echo', 'mine'], { input: '{}', env }).toString();
   assert.equal(out, 'mine\nlimitcast: waiting for data\n');

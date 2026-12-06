@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { overviewHtml, overviewModel, stripStart } from '../src/dashboard.mjs';
+import { htmlPage } from '../src/html.mjs';
+
+const isolated = mkdtempSync(join(tmpdir(), 'lc-dash-'));
+process.env.LIMITCAST_STATE = isolated;
+process.env.XDG_CONFIG_HOME = join(isolated, 'xdg');
+
+const now = new Date(2026, 5, 15, 15, 0).getTime();
+
+const totals = {
+  since: now - 10 * 86400_000,
+  sessions: 2,
+  contributed: 1,
+  turns: 4,
+  tokens: 3000,
+  hits: 2,
+  watched: 2,
+  leads: [30, 90],
+  blocked: 1,
+  confirmed: 0,
+  switched: 0,
+  calib: { fresh: 1000, read: 100, n: 4, at: now },
+  limitChange: null,
+  windowPct: 1.2,
+};
+
+const insight = {
+  since: now - 7 * 86400_000,
+  until: now,
+  days: 7,
+  providers: [
+    { src: 'claude', calls: 3, activeDays: 1, fresh: 1000, read: 50, output: 20 },
+    { src: 'codex', calls: 0, activeDays: 0, fresh: 0, read: 0, output: 0 },
+    { src: 'grok', calls: 0, activeDays: 0, fresh: 0, read: 0, output: 0 },
+  ],
+  actions: {
+    hold: { actual: 1, preview: 2 },
+    budget: { actual: 0, preview: 0 },
+    today: { actual: 0, preview: 0 },
+    switch: { actual: 0, preview: 0 },
+    default: { actual: 0, preview: 0 },
+    cold: { actual: 0, preview: 0 },
+  },
+  attempts: 0,
+  context: { calls: 1, tokens: 1000, sessions: 1, legacy: 1 },
+  contextAvailable: true,
+  previousContext: 400,
+};
+
+const value = {
+  since: totals.since,
+  scanned: now,
+  sessions: {
+    live: { at: now - 86400_000, turns: 3, savedPerTurn: 1000, calls: [now - 3600_000] },
+    old: { at: now - 2 * 86400_000, turns: 1, savedPerTurn: 0 },
+  },
+  hits: {},
+  blocks: {},
+};
+
+/** @param {Record<string, unknown>} [extra] */
+function render(extra = {}) {
+  return overviewHtml(
+    overviewModel({
+      now,
+      days: 7,
+      value,
+      totals,
+      start: { first: 40_000, last: 36_000 },
+      insight,
+      stripBlocks: [{ t: now - 1000, src: 'claude', win: '5h', shadow: false }],
+      hasReadings: true,
+      ...extra,
+    }),
+  );
+}
+
+test('strip starts 83 local days before today', () => {
+  assert.equal(stripStart(now), new Date(2026, 5, 15 - 83).getTime());
+});
+
+test('overview labels the five figures and keeps the legacy sessions out of the strip', () => {
+  const html = render();
+  assert.deepEqual(
+    [...html.matchAll(/class="mark">([^<]+)</g)].map((m) => m[1]),
+    ['Estimated', 'Measured', 'Measured', 'Counted only', 'Measured'],
+  );
+  assert.match(html, /This is not a causal measurement/);
+  assert.match(html, /Holds and warnings are not measured saved tokens or proven prevented interruptions/);
+  assert.match(html, /1 session record has no per-call timestamps/);
+  assert.match(html, /left out of the daily strip and included in the all-time total/);
+});
+
+test('overview fragment makes no request and does not name tokens saved', () => {
+  const html = render();
+  assert.doesNotMatch(html, /<script/i);
+  assert.doesNotMatch(html, /http/);
+  assert.doesNotMatch(html, /tokens saved/);
+  assert.doesNotMatch(html, /you saved/);
+});
+
+test('a legacy-only record keeps the all-time total and draws no bars', () => {
+  const html = render({
+    value: {
+      since: now,
+      scanned: now,
+      sessions: { old: { at: now - 86400_000, turns: 4, savedPerTurn: 10 } },
+      hits: {},
+      blocks: {},
+    },
+    totals: { ...totals, tokens: 40, sessions: 1, contributed: 1, turns: 4, windowPct: null },
+    stripBlocks: [],
+  });
+  assert.match(html, /class="stat">40</);
+  assert.equal((html.match(/class="bar"/g) || []).length, 0);
+  assert.match(html, /1 session record has no per-call timestamps/);
+});
+
+test('a missing previous period is not shown as zero', () => {
+  const html = render({ insight: { ...insight, previousContext: null } });
+  assert.match(html, /Previous-period comparison: unavailable/);
+  assert.doesNotMatch(html, /Previous equal period: estimated 0/);
+});
+
+test('no readings is the doctor paragraph only', () => {
+  const html = overviewHtml(
+    overviewModel({
+      now,
+      days: 7,
+      value,
+      totals,
+      start: null,
+      insight,
+      stripBlocks: [],
+      hasReadings: false,
+    }),
+  );
+  assert.match(html, /Install the status line and run <code>limitcast doctor<\/code>/);
+  assert.doesNotMatch(html, /class="card"/);
+  assert.doesNotMatch(html, /class="strip"/);
+});
+
+test('one day with a call draws one bar and an empty neighbor draws none', () => {
+  const html = render({
+    value: {
+      since: now,
+      scanned: now,
+      sessions: { a: { at: now, turns: 1, savedPerTurn: 50, calls: [now - 1000] } },
+      hits: {},
+      blocks: {},
+    },
+    stripBlocks: [],
+  });
+  assert.equal((html.match(/class="bar"/g) || []).length, 1);
+  const d = new Date(2026, 5, 14);
+  const yesterday = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  assert.match(html, new RegExp(`<td>${yesterday}</td><td class="num">0</td>`));
+});
+
+test('the page puts the overview above the report and widens only then', () => {
+  const page = htmlPage('# Hi', { title: 'What Limitcast measured', generated: 't', overview: '<p class="ov">top</p>' });
+  assert.match(page, /class="wide"/);
+  assert.match(page, /<p class="ov">top<\/p>\n<h1>Hi<\/h1>/);
+  assert.match(page, /https:\/\/limitcast\.dev/);
+  const plain = htmlPage('# Hi', { title: 't', generated: 't' });
+  assert.doesNotMatch(plain, /class="wide"/);
+});

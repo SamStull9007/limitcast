@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `limitcast results --html` opens with a local overview of context not re-sent, forecast lead time, and protection counts. Each figure is marked estimated, measured, or counted only. The page is still one file on this computer, with no network request.
+
 ## 0.21.1 — 2026-12-05
 
 - Fix: `limitcast status` and `doctor` no longer crash with a stack trace when the state folder cannot be written (a read-only home or a locked-down container). After an upgrade, the one-time "what changed" note now stays quiet if it cannot be remembered, instead of repeating on every run.

@@ -27,6 +27,7 @@ import { calibrate, limitChange, limitChangeMessage, windowPct } from '../src/ca
 import { applyCodexTrim, codexConfigPath, codexServers, codexStartup, codexTrimReport, codexUsedServers, undoCodexTrim } from '../src/codex.mjs';
 import { codexHooks, trustLine } from '../src/codex-trust.mjs';
 import { coldCost, coldMessage, coldNotice, firstNotice, firstWarning } from '../src/cold.mjs';
+import { overviewHtml, overviewModel, stripStart } from '../src/dashboard.mjs';
 import { unknownFlag } from '../src/flags.mjs';
 import { forecastAll, oneClaudeAccount, resetTarget } from '../src/forecast.mjs';
 import { formatChecks } from '../src/formats.mjs';
@@ -1180,7 +1181,7 @@ if (cmd === '_optimize-hook') {
         insightsShare(insight),
     );
   else if (args.includes('--html')) {
-    // results, the current windows and the burn report on one page, opened in the browser.
+    // Overview first, then results, the current windows and the burn report. One file, no network.
     const rows = forecastAll(oneClaudeAccount([...load(now - KEEP_MS), ...(await readCodex(now - KEEP_MS)), ...grokSamples(now)]), now);
     const burn = burnReport(
       usage.filter((u) => u.t >= since),
@@ -1204,7 +1205,19 @@ if (cmd === '_optimize-hook') {
       burn,
     ].join('\n\n');
     const out = flag('--out') ?? join(stateDir(), 'dashboard.html');
-    writeFileSync(out, htmlPage(md, { title: 'limitcast dashboard', generated: new Date(now).toLocaleString() }));
+    const overview = overviewHtml(
+      overviewModel({
+        now,
+        days: days(),
+        value,
+        totals,
+        start,
+        insight,
+        stripBlocks: loadBlocks(stripStart(now)),
+        hasReadings: Boolean(totals.since) || samples.length > 0,
+      }),
+    );
+    writeFileSync(out, htmlPage(md, { title: 'What Limitcast measured', generated: new Date(now).toLocaleString(), overview }));
     console.log(`Wrote ${out}`);
     if (!args.includes('--no-open')) {
       const opener = spawn(
