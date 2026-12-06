@@ -9,6 +9,7 @@
 - The overview leads with the current windows in the same columns as the terminal footer: Claude's 5-hour window, then the weekly window for Claude, Codex and Grok. Each row shows percent used, percent left, reset and pace from the local forecast. A window with no reading says so. A Grok percent that comes from a dollar cap is labeled as that cap. The rest of the overview is a tighter grid of the same measured figures.
 - The local page scrolls inside the window and stops at the footer, so the menu-bar panel no longer has an empty screen below the last line.
 - `limitcast panel` toggles from the menu-bar L and hides when you click outside it or press Escape. The window is a rounded card. Nothing is uploaded.
+- The overview names the window on pace to run out first, lists limits reached and how early the forecast called them, and ranks where new Claude tokens went. A weekly row shows today's share of its daily pace when that figure exists. The full burn report stays in the same file, closed until opened. Holds stay counts, not saved tokens.
 
 ## 0.21.1 — 2026-12-05
 

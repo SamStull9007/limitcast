@@ -3,8 +3,9 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { limitsHtml, overviewHtml, overviewModel, stripStart } from '../src/dashboard.mjs';
+import { bindHtml, limitsHtml, overviewHtml, overviewModel, stripStart, topClaudeProject } from '../src/dashboard.mjs';
 import { htmlPage } from '../src/html.mjs';
+import { whySlices } from '../src/where.mjs';
 
 const isolated = mkdtempSync(join(tmpdir(), 'lc-dash-'));
 process.env.LIMITCAST_STATE = isolated;
@@ -271,9 +272,84 @@ test('a Grok plan that is not weekly is named instead of a made-up percent', () 
   assert.doesNotMatch(grok, /class="pct"/);
 });
 
+test('the first screen names the binding window, the forecast lead, and where new tokens went', () => {
+  const at = new Date(2026, 5, 14, 11, 0).getTime();
+  const html = overviewHtml(
+    overviewModel({ now, days: 7, value, totals, start: { first: 40_000, last: 36_000 }, insight, stripBlocks: [], hasReadings: true }),
+    {
+      binding: "You'll hit Claude 7d first (Thu 14:00). Codex 7d has 99% left.",
+      hits: [{ src: 'claude', win: '5h', at, warnedAt: at - 60 * 60_000, unseen: false }],
+      sources: [
+        { label: 'Subagents', tokens: 4_000_000, share: 60 },
+        { label: 'Tool results', tokens: 1_000_000, share: 15 },
+      ],
+      project: { name: '/work/clients/acme/Projects/demo51-mcp', tokens: 2_100_000, share: 40 },
+      guard: { hit: 1, under: 1, open: 0 },
+    },
+  );
+  assert.match(html, /You'll hit Claude 7d first/);
+  assert.match(html, /Claude 5h hit/);
+  assert.match(html, /warned 60 min ahead/);
+  assert.match(html, /Where new tokens went/);
+  assert.match(html, /Subagents/);
+  assert.match(html, /Projects\/demo51-mcp/);
+  assert.doesNotMatch(html, /\/work\/clients/);
+  assert.match(html, /Afterwards: 1 reached 100%, 1 reset below 100%/);
+  assert.match(html, /Forecast holds 1/);
+  assert.match(html, /Holds and warnings are not measured saved tokens/);
+  assert.match(html, /from 2026-/);
+  assert.doesNotMatch(html, /tokens saved/);
+});
+
+test('a weekly row shows daily pace only when the forecast has one', () => {
+  const reset = new Date(2026, 5, 21, 16, 10).getTime();
+  const html = limitsHtml([{ src: 'claude', win: '7d', pct: 10, reset, verdict: 'OK', today: { budget: 8, used: 2 } }], {});
+  assert.match(html, /today 25% of daily pace/);
+  const bare = limitsHtml([{ src: 'claude', win: '5h', pct: 10, reset, verdict: 'OK', today: null }], {});
+  assert.doesNotMatch(bare, /daily pace/);
+});
+
+test('why slices rank new tokens and drop a non-positive slice', () => {
+  assert.deepEqual(whySlices(null), []);
+  const slices = whySlices({
+    total: 100,
+    subagents: 60,
+    startInteractive: 0,
+    startHeadless: 10,
+    rebuilds: 0,
+    output: 30,
+    other: -5,
+    tools: new Map([['Read', { tokens: 20, calls: 2 }]]),
+  });
+  assert.equal(slices[0].label, 'Subagents');
+  assert.equal(slices[0].share, 60);
+  assert.deepEqual(
+    slices.find((s) => s.label === 'Tool results'),
+    { label: 'Tool results', tokens: 20, share: 20 },
+  );
+  assert.equal(
+    slices.find((s) => s.label === 'Other'),
+    undefined,
+  );
+});
+
+test('the largest Claude project ignores cached reads and other tools', () => {
+  const top = topClaudeProject([
+    { src: 'claude', project: '/a/b/one', input: 10, cacheWrite: 0, output: 0 },
+    { src: 'claude', project: '/a/b/two', input: 3, cacheWrite: 1, output: 1 },
+    { src: 'codex', project: '/a/b/two', input: 100, cacheWrite: 0, output: 0 },
+  ]);
+  assert.deepEqual(top, { name: '/a/b/one', tokens: 10, share: 67 });
+  assert.equal(topClaudeProject([]), null);
+  assert.match(bindHtml(null, []), /No window is on pace to run out/);
+  assert.match(bindHtml(null, []), /No window reached its limit/);
+});
+
 test('the page puts the overview above the report inside the app shell', () => {
   const page = htmlPage('# Hi', { title: 'What Limitcast measured', generated: 't', overview: '<p class="ov">top</p>' });
   assert.match(page, /<body class="app">/);
+  assert.match(page, /<details class="report-fold">/);
+  assert.doesNotMatch(page, /<details class="report-fold" open/);
   assert.match(page, /body\.app \{[^}]*overflow: hidden/);
   assert.match(page, /body\.app \.stage \{[^}]*overflow: auto/);
   assert.doesNotMatch(page, /position: sticky/);

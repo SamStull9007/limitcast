@@ -210,6 +210,29 @@ export function attribute(sessions, since = 0) {
 }
 
 /**
+ * The largest slices of new Claude tokens, for the local dashboard. Cached reads are not included.
+ * @param {ReturnType<typeof attribute>|null|undefined} r
+ * @returns {{label:string, tokens:number, share:number}[]}
+ */
+export function whySlices(r) {
+  if (!r?.total) return [];
+  const toolTokens = [...r.tools.values()].reduce((a, e) => a + e.tokens, 0);
+  return /** @type {[string, number][]} */ ([
+    ['Subagents', r.subagents],
+    ['Interactive starts', r.startInteractive],
+    ['Headless starts', r.startHeadless],
+    ['Cache rebuilds', r.rebuilds],
+    ['Tool results', toolTokens],
+    ['Model output', r.output],
+    ['Other', r.other],
+  ])
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([label, tokens]) => ({ label, tokens, share: Math.round((tokens / r.total) * 100) }));
+}
+
+/**
  * Markdown: where the new tokens went, tool results by source, the largest single steps.
  * @param {ReturnType<typeof attribute>} r
  * @param {{since:number, now:number, calib?:{fresh:number}|null}} o calib.fresh: % of a 5-hour window per million new tokens

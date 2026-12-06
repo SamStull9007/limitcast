@@ -27,7 +27,7 @@ import { calibrate, limitChange, limitChangeMessage, windowPct } from '../src/ca
 import { applyCodexTrim, codexConfigPath, codexServers, codexStartup, codexTrimReport, codexUsedServers, undoCodexTrim } from '../src/codex.mjs';
 import { codexHooks, trustLine } from '../src/codex-trust.mjs';
 import { coldCost, coldMessage, coldNotice, firstNotice, firstWarning } from '../src/cold.mjs';
-import { overviewHtml, overviewModel, stripStart } from '../src/dashboard.mjs';
+import { overviewHtml, overviewModel, stripStart, topClaudeProject } from '../src/dashboard.mjs';
 import { unknownFlag } from '../src/flags.mjs';
 import { forecastAll, oneClaudeAccount, resetTarget } from '../src/forecast.mjs';
 import { formatChecks } from '../src/formats.mjs';
@@ -112,7 +112,7 @@ import { activityKnown, baseline, contributors, measuredSavings, shareSummary, s
 import { checkForUpdate, isNewer, lastUpdateCheck, setUpdateCheck, updateCheckEnabled, updateNote, upgradeNote, whatsNew } from '../src/updates.mjs';
 import { claudeRoot, grokRoot, readUsage } from '../src/usage.mjs';
 import { dailyDue, foldEvents, loadValue, saveValue, scanSessions, valuePeriod, valueSection, valueTotals } from '../src/value.mjs';
-import { attribute, hostWhyReport, jobsReport, whyReport, whySessions } from '../src/where.mjs';
+import { attribute, hostWhyReport, jobsReport, whyReport, whySessions, whySlices } from '../src/where.mjs';
 
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const HELP = `limitcast ${VERSION}: stretch your Claude Code, Codex and Grok plans
@@ -1217,6 +1217,13 @@ if (cmd === '_optimize-hook') {
       burn,
     ].join('\n\n');
     const out = flag('--out') ?? join(stateDir(), 'dashboard.html');
+    const periodStats = resultsStats({ now, days: days(), samples, blocks });
+    let sources = [];
+    try {
+      sources = whySlices(attribute(await whySessions(claudeRoot(), since), since));
+    } catch {
+      sources = [];
+    }
     const overview = overviewHtml(
       overviewModel({
         now,
@@ -1228,7 +1235,20 @@ if (cmd === '_optimize-hook') {
         stripBlocks: loadBlocks(stripStart(now)),
         hasReadings: Boolean(totals.since) || samples.length > 0,
       }),
-      { rows, grokCap, grokNote },
+      {
+        rows,
+        grokCap,
+        grokNote,
+        binding: bindingLine(rows, getGrokBudget(), clock),
+        hits: periodStats.hits,
+        sources,
+        project: topClaudeProject(usage.filter((u) => u.t >= since)),
+        guard: {
+          hit: periodStats.outcomes.filter((o) => o.outcome === 'hit').length,
+          under: periodStats.outcomes.filter((o) => o.outcome === 'under').length,
+          open: periodStats.outcomes.filter((o) => o.outcome === 'open').length,
+        },
+      },
     );
     writeFileSync(out, htmlPage(md, { title: 'What Limitcast measured', generated: new Date(now).toLocaleString(), overview }));
     console.log(`Wrote ${out}`);

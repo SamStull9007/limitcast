@@ -258,34 +258,96 @@ function forecastCard(model) {
   );
 }
 
-/** @param {ReturnType<typeof overviewModel>} model */
-function guardCard(model) {
-  const { insight, days } = model;
-  const rows = ACTION_ROWS.map(([kind, label]) => {
-    const cell = insight.actions[kind] ?? { actual: 0, preview: 0 };
-    return `<tr><td>${esc(label)}</td><td class="num">${esc(String(cell.actual))}</td><td class="num">${esc(String(cell.preview))}</td></tr>`;
-  }).join('');
-  const window = days === 1 ? 'the last 1 day' : `the last ${days} days`;
+/**
+ * @param {ReturnType<typeof overviewModel>} model
+ * @param {{hit?:number, under?:number, open?:number}} [guard]
+ */
+function guardCard(model, guard) {
+  const fired = ACTION_ROWS.flatMap(([kind, label]) => {
+    const n = model.insight.actions[kind]?.actual ?? 0;
+    return n > 0 ? [`${label} ${n}`] : [];
+  });
+  const applied = fired.length ? `${fired.join('. ')}.` : 'No guard action in this period.';
+  let after = '';
+  if (guard) {
+    const parts = [];
+    if (guard.hit) parts.push(`${guard.hit} reached 100%`);
+    if (guard.under) parts.push(`${guard.under} reset below 100%`);
+    if (guard.open) parts.push(`${guard.open} still open`);
+    after = parts.length ? `Afterwards: ${parts.join(', ')}.` : 'No forecast hold was judged afterward.';
+  }
   return card(
     'What the guard did',
     'Counted only',
-    `<p class="fine">Applied and preview, ${esc(window)}.</p><div class="table"><table><thead><tr><th>Event</th><th class="num">Applied</th><th class="num">Preview</th></tr></thead><tbody>${rows}</tbody></table></div><p class="fine">Holds and warnings are not measured saved tokens or proven prevented interruptions.</p>`,
+    `<p>${esc(applied)}</p>${after ? `<p class="fine">${esc(after)}</p>` : ''}<p class="fine">Holds and warnings are not measured saved tokens or proven prevented interruptions.</p>`,
     'guard',
   );
 }
 
-/** @param {ReturnType<typeof overviewModel>} model */
-function useCard(model) {
-  const rows = model.insight.providers
-    .map(
-      (p) =>
-        `<tr><td>${esc(p.src)}</td><td class="num">${esc(fmtBig(p.fresh))}</td><td class="num">${esc(fmtBig(p.read))}</td><td class="num">${esc(fmtBig(p.output))}</td><td class="num">${esc(String(p.activeDays))}</td></tr>`,
-    )
+/** Last two path segments, so a project name fits the card. @param {string} name */
+function shortProject(name) {
+  const parts = name.split(/[/\\]/).filter(Boolean);
+  if (parts.length <= 2 || name.length <= 34) return name;
+  return parts.slice(-2).join('/');
+}
+
+/**
+ * The Claude project with the most new tokens in the period. Cached reads are left out.
+ * @param {{src?:string, project?:string, input?:number, cacheWrite?:number, output?:number}[]} usage
+ * @returns {{name:string, tokens:number, share:number}|null}
+ */
+export function topClaudeProject(usage) {
+  /** @type {Map<string, number>} */
+  const by = new Map();
+  let all = 0;
+  for (const u of usage) {
+    if (u.src !== 'claude') continue;
+    const n = (u.input || 0) + (u.cacheWrite || 0) + (u.output || 0);
+    if (!(n > 0)) continue;
+    const name = u.project || '(unknown)';
+    by.set(name, (by.get(name) ?? 0) + n);
+    all += n;
+  }
+  let best = /** @type {{name:string, tokens:number}|null} */ (null);
+  for (const [name, tokens] of by) if (!best || tokens > best.tokens) best = { name, tokens };
+  if (!best || !all) return null;
+  return { name: best.name, tokens: best.tokens, share: Math.round((100 * best.tokens) / all) };
+}
+
+/**
+ * @param {ReturnType<typeof overviewModel>} model
+ * @param {{label:string, tokens:number, share:number}[]} [sources]
+ * @param {{name:string, tokens:number, share:number}|null} [project]
+ */
+function useCard(model, sources = [], project = null) {
+  if (!sources.length) {
+    const rows = model.insight.providers
+      .map(
+        (p) =>
+          `<tr><td>${esc(p.src)}</td><td class="num">${esc(fmtBig(p.fresh))}</td><td class="num">${esc(fmtBig(p.read))}</td><td class="num">${esc(fmtBig(p.output))}</td><td class="num">${esc(String(p.activeDays))}</td></tr>`,
+      )
+      .join('');
+    return card(
+      'Recorded use',
+      'Measured',
+      `<p>Recorded consumption, not an effect of limitcast. No recorded activity does not prove a tool was unused.</p><div class="table"><table><thead><tr><th>Tool</th><th class="num">New input + cache writes</th><th class="num">Cached reads</th><th class="num">Output</th><th class="num">Active days</th></tr></thead><tbody>${rows}</tbody></table></div>`,
+      'use',
+    );
+  }
+  const max = Math.max(...sources.map((s) => s.tokens));
+  const rows = sources
+    .map((s) => {
+      const width = Math.max(2, Math.round((100 * s.tokens) / max));
+      return `<div class="src-row"><span class="src-name">${esc(s.label)}</span><span class="src-track" aria-hidden="true"><i style="width:${width}%"></i></span><span class="src-num">${esc(fmtBig(s.tokens))} · ${esc(String(s.share))}%</span></div>`;
+    })
     .join('');
+  const top = project
+    ? `<p class="fine">Largest Claude project: ${esc(shortProject(project.name))}, ${esc(fmtBig(project.tokens))} new tokens, ${esc(String(project.share))}% of this period.</p>`
+    : '';
   return card(
-    'Recorded use',
+    'Where new tokens went',
     'Measured',
-    `<p>Recorded consumption, not an effect of limitcast. No recorded activity does not prove a tool was unused.</p><div class="table"><table><thead><tr><th>Tool</th><th class="num">New input + cache writes</th><th class="num">Cached reads</th><th class="num">Output</th><th class="num">Active days</th></tr></thead><tbody>${rows}</tbody></table></div><p>Run <code>limitcast report --why</code> to find where new Claude tokens went.</p>`,
+    `<p class="fine">Claude Code. New input, cache writes, and output. Cached reads are left out.</p>${rows}${top}<p class="fine">Estimated from local transcripts. Codex and Grok context savings are unavailable.</p>`,
     'use',
   );
 }
@@ -315,7 +377,7 @@ function clockShort(ms) {
 }
 
 /**
- * @param {{src?:string, win?:string, pct?:number, reset?:number, verdict?:string, wall?:number|null}|undefined} row
+ * @param {{src?:string, win?:string, pct?:number, reset?:number, verdict?:string, wall?:number|null, today?:{budget:number, used:number}|null}|undefined} row
  * @param {string} label
  * @param {boolean} cap Grok percent is spend against a local dollar cap, not the weekly plan reading
  * @param {string} missing
@@ -336,13 +398,16 @@ function quotaRow(row, label, cap, missing) {
   else if (row.verdict === 'AT_RISK' && Number.isFinite(row.wall)) note = `AT RISK · out ${clockShort(/** @type {number} */ (row.wall))} · ${reset}`;
   else if (row.verdict === 'AT_RISK') note = `AT RISK · ${reset}`;
   if (cap && row.verdict !== 'RESET') note = `${note} · local spending budget`;
+  if (row.today && row.today.budget > 0 && Number.isFinite(row.today.used)) {
+    note += ` · today ${Math.round((100 * row.today.used) / row.today.budget)}% of daily pace`;
+  }
   return `<div class="quota-row">${name}<span class="meter" aria-hidden="true"><i style="width:${used}%"></i></span><span class="pct">${used}% used</span><span class="quota-left">${left}% left</span><span class="quota-note">${esc(note)}</span></div>`;
 }
 
 /**
  * Claude's 5-hour window plus the weekly window for Claude, Codex and Grok.
  * A missing reading stays blank. Nothing here is a saved-token or dollar total.
- * @param {{src?:string, win?:string, pct?:number, reset?:number, verdict?:string, wall?:number|null}[]} rows
+ * @param {{src?:string, win?:string, pct?:number, reset?:number, verdict?:string, wall?:number|null, today?:{budget:number, used:number}|null}[]} rows
  * @param {{grokCap?:boolean, grokNote?:string}} [opt]
  */
 export function limitsHtml(rows, { grokCap = false, grokNote = '' } = {}) {
@@ -357,6 +422,33 @@ export function limitsHtml(rows, { grokCap = false, grokNote = '' } = {}) {
   return `<section class="quota" id="windows">${head}${body}</section>`;
 }
 
+const TOOL_NAME = { claude: 'Claude', codex: 'Codex', grok: 'Grok' };
+
+/**
+ * The window that runs out first, then the limits reached in this period and how early the forecast called them.
+ * @param {string|null|undefined} binding
+ * @param {{src?:string, win?:string, at?:number, warnedAt?:number|null, unseen?:boolean}[]} [hits]
+ */
+export function bindHtml(binding, hits = []) {
+  const line = binding || 'No window is on pace to run out.';
+  const shown = hits.slice(0, 4);
+  const items = shown
+    .map((h) => {
+      const who = `${TOOL_NAME[/** @type {'claude'} */ (h.src)] ?? h.src} ${h.win === '7d' ? 'week' : h.win}`;
+      const when = Number.isFinite(h.at) ? clockShort(/** @type {number} */ (h.at)) : 'an unknown time';
+      const lead = h.unseen
+        ? 'already at 100% in the first reading'
+        : h.warnedAt == null
+          ? 'no advance warning'
+          : `warned ${Math.round(/** @type {number} */ ((h.at ?? 0) - h.warnedAt) / 60_000)} min ahead`;
+      return `<li>${esc(`${who} hit ${when}, ${lead}`)}</li>`;
+    })
+    .join('');
+  const rest = hits.length > shown.length ? `<li>${esc(String(hits.length - shown.length))} more</li>` : '';
+  const body = items || '<li>No window reached its limit in this period.</li>';
+  return `<section class="bind" id="forecast-lead"><p class="bind-line">${esc(line)}</p><ul>${body}${rest}</ul></section>`;
+}
+
 /** @param {ReturnType<typeof overviewModel>} model */
 function legacyNote(model) {
   if (!model.legacy) return '';
@@ -366,14 +458,17 @@ function legacyNote(model) {
 
 /**
  * @param {ReturnType<typeof overviewModel>} model
- * @param {{rows?: {src?:string, win?:string, pct?:number, reset?:number, verdict?:string, wall?:number|null}[], grokCap?:boolean, grokNote?:string}} [windows]
+ * @param {{rows?: {src?:string, win?:string, pct?:number, reset?:number, verdict?:string, wall?:number|null, today?:{budget:number, used:number}|null}[], grokCap?:boolean, grokNote?:string, binding?:string|null, hits?:{src?:string, win?:string, at?:number, warnedAt?:number|null, unseen?:boolean}[], sources?:{label:string, tokens:number, share:number}[], project?:{name:string, tokens:number, share:number}|null, guard?:{hit?:number, under?:number, open?:number}}} [windows]
  */
 export function overviewHtml(model, windows = {}) {
   if (!model.hasReadings) return '<p class="empty">No readings yet. Install the status line and run <code>limitcast doctor</code>.</p>';
   const windowLabel = model.days === 1 ? '1 day' : `${model.days} days`;
+  const from = Number.isFinite(model.insight?.since) ? localISO(model.insight.since) : '';
   const today = model.strip.at(-1)?.label ?? '';
   const run = activeRun(model.strip);
   const runLabel = run > 0 ? `<span class="run">${run} active day${run === 1 ? '' : 's'} in a row</span>` : '';
   const limits = limitsHtml(windows.rows ?? [], { grokCap: windows.grokCap, grokNote: windows.grokNote });
-  return `<section class="overview" id="overview"><header class="top"><div class="top-title"><h1>Overview</h1><p class="when">${esc(today)}</p></div><div class="top-side"><span class="rangebar"><span class="pill">${esc(windowLabel)}</span></span>${runLabel}</div></header>${limits}<div class="metric-row">${contextCard(model)}${periodCard(model)}${ringCard(model)}${startCard(model)}${forecastCard(model)}</div><div class="split"><article class="card heat-card">${heatmap(model.strip)}${legacyNote(model)}</article><article class="card chart-card"><header class="card-h"><h2>Daily context not re-sent</h2><span class="fine">26 weeks</span></header>${areaChart(model.strip)}</article></div><div class="grid two">${guardCard(model)}${useCard(model)}</div>${hiddenDays(model)}</section>`;
+  const bound = bindHtml(windows.binding, windows.hits);
+  const range = from ? `<span class="range-from">from ${esc(from)}</span>` : '';
+  return `<section class="overview" id="overview"><header class="top"><div class="top-title"><h1>Overview</h1><p class="when">${esc(today)}</p></div><div class="top-side"><span class="rangebar"><span class="pill">${esc(windowLabel)}</span>${range}</span>${runLabel}</div></header>${limits}${bound}<div class="metric-row">${contextCard(model)}${periodCard(model)}${ringCard(model)}${startCard(model)}${forecastCard(model)}</div><div class="split"><article class="card heat-card">${heatmap(model.strip)}${legacyNote(model)}</article><article class="card chart-card"><header class="card-h"><h2>Daily context not re-sent</h2><span class="fine">26 weeks</span></header>${areaChart(model.strip)}</article></div><div class="grid two">${guardCard(model, windows.guard)}${useCard(model, windows.sources, windows.project)}</div>${hiddenDays(model)}</section>`;
 }
