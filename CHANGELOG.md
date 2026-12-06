@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.21.1 — 2026-12-05
+
+- Fix: `limitcast status` and `doctor` no longer crash with a stack trace when the state folder cannot be written (a read-only home or a locked-down container). After an upgrade, the one-time "what changed" note now stays quiet if it cannot be remembered, instead of repeating on every run.
+- The retired paid-tier code is removed from the package (license, Polar and pilot modules, and the "Pro would have…" report branches). limitcast has been free and MIT since 0.15.0; `limitcast license`, `trial`, `activate` and `deactivate` print the same free-and-open-source message as before.
+
 ## 0.21.0 — 2026-12-03
 
 - `limitcast report --json` and `--csv` export usage as flat rows (day, tool, project, model, sessions, calls, tokens, API-equivalent dollars) for scripts and spreadsheets. Dollars are `null`, not 0, for a model with no list price, and a cell that starts with `=`, `+`, `-` or `@` is defused for spreadsheets.
