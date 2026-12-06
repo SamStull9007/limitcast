@@ -76,6 +76,7 @@ import {
 import { onboardingReport } from '../src/onboarding.mjs';
 import { runOptimizationHook, runOptimize } from '../src/optimize-cli.mjs';
 import { driftMessage, hostSnapshot, loadOverhead, recordOverhead, savedPerSession, savedSummary, snapshot } from '../src/overhead.mjs';
+import { startPanel } from '../src/panel.mjs';
 import { advise, getPlan, loadPeaks, PLANS, planPrices, planStats, recordPeaks, setPlan } from '../src/plan.mjs';
 import { hostCommand } from '../src/platform.mjs';
 import { costOf, fmtUsd } from '../src/prices.mjs';
@@ -179,6 +180,7 @@ const HELP = `limitcast ${VERSION}: stretch your Claude Code, Codex and Grok pla
   limitcast after-reset [--src claude|codex|grok] [--window 5h|7d] [--detach] -- <command>
                                              run a heavy job once the window has reset
   limitcast results --html [--out FILE]      results, current windows and the burn report as one page
+  limitcast panel                            macOS menu bar: that page, at the top of the screen
   limitcast report [--days N] [--out FILE]   tokens by tool, day, project, model and session
   limitcast report --json|--csv [--days N]   the same as rows for scripts and spreadsheets (--out FILE to save)
   limitcast report --why [--days N] [--src claude|codex|grok]
@@ -1244,6 +1246,8 @@ if (cmd === '_optimize-hook') {
         ].join('\n\n'),
       ),
     );
+} else if (cmd === 'panel') {
+  process.exit(startPanel({ script: fileURLToPath(new URL(import.meta.url)) }));
 } else if (cmd === 'notify') {
   // Desktop notifications from the status line (opt-in).
   const what = args[0];

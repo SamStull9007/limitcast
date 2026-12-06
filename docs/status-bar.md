@@ -1,6 +1,8 @@
 # Keep the forecast in view
 
-`limitcast status` is a snapshot. These ways keep it on screen, without a menu bar app and without anything leaving your machine.
+`limitcast panel` puts the local dashboard at the top of the screen, from an L in the macOS menu bar. It reads the same file as `results --html` and makes no network request.
+
+`limitcast status` is a snapshot. These ways keep the one-line forecast on screen, without anything leaving your machine.
 
 | You want | Run |
 |---|---|

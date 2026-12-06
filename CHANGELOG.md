@@ -5,6 +5,7 @@
 - `limitcast results --html` opens with a local overview of context not re-sent, forecast lead time, and protection counts. Each figure is marked estimated, measured, or counted only. The page is still one file on this computer, with no network request.
 - The overview is laid out as a dark local app: a sidebar, large figures, a 26-week activity grid, and inline charts. The measurements are the same.
 - The page uses the limitcast.dev palette (lime on dark), and the report below the overview is a set of cards. Comparable tables get a bar chart, with the day under each bar and the last two folders of a long project path.
+- `limitcast panel` adds an L to the macOS menu bar and opens that same local page at the top of the screen. It makes no network request.
 
 ## 0.21.1 — 2026-12-05
 

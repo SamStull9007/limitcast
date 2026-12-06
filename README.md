@@ -92,7 +92,7 @@ In this example, Claude Code is on pace to reach its five-hour limit **20 minute
 - **Burn report.** `limitcast report` breaks Claude Code, Codex, Grok, and Gemini CLI tokens down by day, project, model, and session, with API-equivalent cost.
 - **Export.** `report --json` and `report --csv` give the same usage as flat rows for scripts and spreadsheets.
 - **Where new tokens went.** `report --why` splits subagents, session starts, cache rebuilds, tool results, and model output. `report --jobs` finds the scheduled jobs that spend the most just starting.
-- **Capacity report.** `limitcast results` shows recorded consumption, applied protection decisions, forecast evidence, and an estimate of context tokens not re-sent. `results --html` opens a local page whose top is what Limitcast measured, followed by the report. Nothing is uploaded.
+- **Capacity report.** `limitcast results` shows recorded consumption, applied protection decisions, forecast evidence, and an estimate of context tokens not re-sent. `results --html` opens a local page whose top is what Limitcast measured, followed by the report. `limitcast panel` opens that page from the macOS menu bar, at the top of the screen. Nothing is uploaded.
 
 ### Get told in time
 
@@ -185,9 +185,9 @@ The [optional guard](docs/usage.md#subagent-guard) can hold new subagents when a
 | Subagent budgets and model pinning | Yes | No equivalent found; subagent cost is reported after the fact |
 | Alerts | Desktop, plus ntfy and Slack or Discord webhooks | Threshold and forecast alerts in the menu bar and tray; no phone or webhook delivery found |
 | Context trimming | `trim`, with apply, undo, and a keep-list | `optimize`, with grades, apply, undo, and a follow-up report |
-| Interfaces | Terminal, status line, local HTML report | Desktop app, menu bar, VS Code extension, web dashboard, MCP server |
+| Interfaces | Terminal, status line, local HTML report, macOS menu bar panel | Desktop app, menu bar, VS Code extension, web dashboard, MCP server |
 | Spend analytics | Burn report and capacity report | Drill-down by session, branch, and task, model comparison, PR yield, export |
-| Telemetry | None | None in the CLI; the desktop app, menu bar, and Windows tray send an anonymous report, on by default |
+| Telemetry | None. The menu bar panel does not send a report | None in the CLI; the desktop app, menu bar, and Windows tray send an anonymous report, on by default |
 
 Checked on 3 December 2026 against CodeBurn's README, docs, changelog, and source. Its README FAQ still says it does not predict the runout, but its 0.9.28 changelog says the menu bar and Windows tray do, so this table follows the changelog. "No equivalent found" means we searched its docs and source and found nothing. Limitcast is independent and not affiliated with CodeBurn. For the full, sourced comparison, including where CodeBurn is stronger, read [Limitcast vs CodeBurn](https://limitcast.dev/compare/codeburn/).
 
