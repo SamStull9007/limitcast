@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `limitcast results --html` opens with a local overview of context not re-sent, forecast lead time, and protection counts. Each figure is marked estimated, measured, or counted only. The page is still one file on this computer, with no network request.
+- The overview is laid out as a dark local app: a sidebar, large figures, a 26-week activity grid, and inline charts. The measurements are the same.
 
 ## 0.21.1 — 2026-12-05
 

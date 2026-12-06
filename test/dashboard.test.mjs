@@ -80,8 +80,10 @@ function render(extra = {}) {
   );
 }
 
-test('strip starts 83 local days before today', () => {
-  assert.equal(stripStart(now), new Date(2026, 5, 15 - 83).getTime());
+test('strip starts on the Monday 25 weeks before this week', () => {
+  const start = stripStart(now);
+  assert.equal(new Date(start).getDay(), 1);
+  assert.equal(start, new Date(2025, 11, 22).getTime());
 });
 
 test('overview labels the five figures and keeps the legacy sessions out of the strip', () => {
@@ -117,7 +119,7 @@ test('a legacy-only record keeps the all-time total and draws no bars', () => {
     stripBlocks: [],
   });
   assert.match(html, /class="stat">40</);
-  assert.equal((html.match(/class="bar"/g) || []).length, 0);
+  assert.equal((html.match(/ bar"/g) || []).length, 0);
   assert.match(html, /1 session record has no per-call timestamps/);
 });
 
@@ -156,17 +158,17 @@ test('one day with a call draws one bar and an empty neighbor draws none', () =>
     },
     stripBlocks: [],
   });
-  assert.equal((html.match(/class="bar"/g) || []).length, 1);
+  assert.equal((html.match(/ bar"/g) || []).length, 1);
   const d = new Date(2026, 5, 14);
   const yesterday = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   assert.match(html, new RegExp(`<td>${yesterday}</td><td class="num">0</td>`));
 });
 
-test('the page puts the overview above the report and widens only then', () => {
+test('the page puts the overview above the report inside the app shell', () => {
   const page = htmlPage('# Hi', { title: 'What Limitcast measured', generated: 't', overview: '<p class="ov">top</p>' });
-  assert.match(page, /class="wide"/);
-  assert.match(page, /<p class="ov">top<\/p>\n<h1>Hi<\/h1>/);
+  assert.match(page, /<body class="app">/);
+  assert.ok(page.indexOf('<p class="ov">top</p>') < page.indexOf('<h1>Hi</h1>'));
   assert.match(page, /https:\/\/limitcast\.dev/);
   const plain = htmlPage('# Hi', { title: 't', generated: 't' });
-  assert.doesNotMatch(plain, /class="wide"/);
+  assert.doesNotMatch(plain, /class="app"/);
 });
