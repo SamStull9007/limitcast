@@ -348,8 +348,13 @@ test('the largest Claude project ignores cached reads and other tools', () => {
 test('the page puts the overview above the report inside the app shell', () => {
   const page = htmlPage('# Hi', { title: 'What Limitcast measured', generated: 't', overview: '<p class="ov">top</p>' });
   assert.match(page, /<body class="app">/);
-  assert.match(page, /<details class="report-fold">/);
-  assert.doesNotMatch(page, /<details class="report-fold" open/);
+  assert.match(page, /<a href="#report">Full report<\/a>/);
+  assert.match(page, /\.report:not\(:target\) \{ display: none; \}/);
+  assert.match(
+    page,
+    /<section class="report" id="report" aria-labelledby="report-title"><h2[^>]* id="report-title">Full report<\/h2><div class="report-grid">/,
+  );
+  assert.doesNotMatch(page, /<details\b/);
   assert.match(page, /body\.app \{[^}]*overflow: hidden/);
   assert.match(page, /body\.app \.stage \{[^}]*overflow: auto/);
   assert.doesNotMatch(page, /position: sticky/);
