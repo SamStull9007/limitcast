@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `limitcast grok-usage` reads a Cursor login in `~/.grok/auth.json` (`cursor::session`) and asks Cursor for the included weekly percent. grok.com does not accept that login. An xAI login still asks grok.com. The login is sent only to that one host, never stored or logged.
+
 ## 0.22.0 — 2026-12-06
 
 - `limitcast results --html` opens with a local overview of context not re-sent, forecast lead time, and protection counts. Each figure is marked estimated, measured, or counted only. The page is still one file on this computer, with no network request.

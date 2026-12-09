@@ -236,10 +236,13 @@ export function grokSpend(now, root = grokRoot()) {
   return out;
 }
 
-// Grok weekly %, opt-in (`limitcast grok-usage on`). Grok keeps no % on disk, so limitcast asks grok.com for the billing
-// cycle with the login Grok already holds in auth.json (the call TokScale makes; checked 2026-10-27, not documented by xAI).
-// That login is read in this process, sent only to grok.com, and never stored or logged.
+// Grok weekly %, opt-in (`limitcast grok-usage on`). Grok keeps no % on disk, so limitcast asks with the login already
+// in auth.json. A Cursor login (`cursor::session`, issuer cursor.com) is sent only to api2.cursor.sh. An xAI login is
+// sent only to grok.com (the call TokScale makes; checked 2026-10-27, not documented by xAI). Checked against a live
+// Cursor session on 2026-12-09: grok.com rejects that token, and Cursor's current-period usage is the weekly percent.
+// The login is read in this process and never stored or logged. Redirects are refused.
 const QUOTA_URL = 'https://grok.com/grok_api_v2.GrokBuildBilling/GetGrokCreditsConfig';
+const CURSOR_QUOTA_URL = 'https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage';
 const QUOTA_EVERY_MS = 5 * 60_000;
 const quotaFile = () => join(stateDir(), 'grok-quota.json');
 
@@ -367,17 +370,58 @@ export function parseGrokBilling(body) {
   return null;
 }
 
-/** Grok's logins from auth.json, the auth.x.ai one first. @param {string} home */
-function grokTokens(home) {
+/** @param {unknown} issuer */
+function isCursorIssuer(issuer) {
+  if (typeof issuer !== 'string' || !issuer) return false;
+  try {
+    const host = new URL(issuer).hostname;
+    return host === 'cursor.com' || host.endsWith('.cursor.com');
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Logins in auth.json. A Cursor session is separate from an xAI access token: grok.com does not accept it.
+ * @param {string} home
+ * @returns {{scope:string, key:string, cursor:boolean, expires:number}[]}
+ */
+function grokLogins(home) {
   try {
     const doc = JSON.parse(readFileSync(join(home, 'auth.json'), 'utf8'));
     return Object.entries(doc ?? {})
       .filter(([, v]) => typeof (/** @type {any} */ (v)?.key) === 'string' && /** @type {any} */ (v).key)
-      .sort(([a], [b]) => Number(b.includes('auth.x.ai')) - Number(a.includes('auth.x.ai')))
-      .map(([, v]) => /** @type {string} */ (/** @type {any} */ (v).key));
+      .map(([scope, v]) => ({
+        scope,
+        key: /** @type {string} */ (/** @type {any} */ (v).key),
+        cursor: scope === 'cursor::session' || isCursorIssuer(/** @type {any} */ (v).oidc_issuer),
+        expires: Date.parse(/** @type {any} */ (v).expires_at),
+      }));
   } catch {
     return [];
   }
+}
+
+/** @param {{expires:number}} login @param {number} now */
+const loginExpired = (login, now) => Number.isFinite(login.expires) && login.expires <= now;
+
+/** Epoch seconds. Cursor sends the cycle bounds as millisecond strings. @param {unknown} v */
+function epochSeconds(v) {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN;
+  if (!Number.isFinite(n)) return null;
+  return Math.trunc(n > 1e12 ? n / 1000 : n);
+}
+
+/**
+ * Included-usage percent from Cursor's current-period reply. Null when it has no percent.
+ * @param {any} doc
+ * @returns {{pct:number, start:number|null, end:number|null}|null}
+ */
+export function parseCursorUsage(doc) {
+  const raw = doc?.planUsage?.totalPercentUsed ?? doc?.planUsage?.autoPercentUsed;
+  const n = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : NaN;
+  if (!Number.isFinite(n)) return null;
+  return { pct: Math.min(100, Math.max(0, n)), start: epochSeconds(doc.billingCycleStart), end: epochSeconds(doc.billingCycleEnd) };
 }
 
 /**
@@ -409,7 +453,55 @@ async function askGrok(token, fetchFn) {
 }
 
 /**
- * Ask grok.com for the weekly % (at most every 5 minutes unless `force`), keep the reading, and say what happened.
+ * @param {string} token
+ * @param {typeof fetch} fetchFn
+ */
+async function askCursor(token, fetchFn) {
+  let r;
+  try {
+    r = await fetchFn(CURSOR_QUOTA_URL, {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(8000),
+      headers: {
+        authorization: `Bearer ${token}`,
+        accept: 'application/json',
+        'content-type': 'application/json',
+        'user-agent': 'limitcast',
+      },
+      body: '{}',
+    });
+  } catch {
+    throw new Error('could not reach api2.cursor.sh');
+  }
+  if (r.status === 401 || r.status === 403) throw new Error('Cursor login expired: sign in again in Cursor');
+  if (!r.ok) throw new Error(`Cursor answered HTTP ${r.status}`);
+  try {
+    return parseCursorUsage(JSON.parse(await r.text()));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * @param {QuotaState} next
+ * @param {{pct:number, start:number|null, end:number|null}} b
+ * @param {number} now
+ */
+function recordCycle(next, b, now) {
+  const days = b.start !== null && b.end !== null ? Math.trunc((b.end - b.start) / 86400) : null;
+  next.label = days !== null && days >= 6 && days <= 8 ? 'Weekly' : days !== null && days >= 27 && days <= 33 ? 'Monthly' : 'Credits';
+  next.ok = true;
+  next.pct = b.pct;
+  if (b.end !== null) next.reset = b.end;
+  delete next.error;
+  const last = next.readings[next.readings.length - 1];
+  if (next.label === 'Weekly' && b.end !== null && (!last || last.pct !== b.pct || last.reset !== b.end))
+    next.readings = [...next.readings, { t: now, pct: b.pct, reset: b.end }];
+}
+
+/**
+ * Ask Cursor, or grok.com when there is no live Cursor login, for the weekly % (at most every 5 minutes unless `force`), keep the reading, and say what happened.
  * Never throws: a failure is recorded in the state for `status` and `doctor`.
  * @param {number} now
  * @param {{force?:boolean, home?:string, fetchFn?:typeof fetch}} [opts]
@@ -421,27 +513,38 @@ export async function refreshGrokQuota(now, { force = false, home = grokHome(), 
   /** @type {QuotaState} */
   const next = { ...prev, at: now, ok: false };
   delete next.error;
-  const tokens = grokTokens(home);
-  if (!tokens.length) next.error = 'no Grok login found: run `grok login`';
-  for (const token of tokens) {
+  const logins = grokLogins(home);
+  const cursor = logins.find((login) => login.cursor && !loginExpired(login, now));
+  const tokens = logins
+    .filter((login) => !login.cursor)
+    .sort((a, b) => Number(b.scope.includes('auth.x.ai')) - Number(a.scope.includes('auth.x.ai')))
+    .map((login) => login.key);
+  if (cursor) {
     try {
-      const b = await askGrok(token, fetchFn);
-      if (!b) {
-        next.error = 'grok.com sent a billing reply limitcast does not recognise';
-        continue;
-      }
-      const days = b.start !== null && b.end !== null ? Math.trunc((b.end - b.start) / 86400) : null;
-      next.label = days !== null && days >= 6 && days <= 8 ? 'Weekly' : days !== null && days >= 27 && days <= 33 ? 'Monthly' : 'Credits';
-      next.ok = true;
-      next.pct = b.pct;
-      if (b.end !== null) next.reset = b.end;
-      delete next.error;
-      const last = next.readings[next.readings.length - 1];
-      if (next.label === 'Weekly' && b.end !== null && (!last || last.pct !== b.pct || last.reset !== b.end))
-        next.readings = [...next.readings, { t: now, pct: b.pct, reset: b.end }];
-      break;
+      const b = await askCursor(cursor.key, fetchFn);
+      if (!b) next.error = 'Cursor sent a usage reply limitcast does not recognise';
+      else recordCycle(next, b, now);
     } catch (e) {
       next.error = e instanceof Error ? e.message : 'unknown error';
+    }
+  } else if (!tokens.length) {
+    next.error = logins.some((login) => login.cursor)
+      ? 'Cursor login expired: sign in again in Cursor'
+      : 'no Grok login found: run `grok login`';
+  }
+  if (!cursor) {
+    for (const token of tokens) {
+      try {
+        const b = await askGrok(token, fetchFn);
+        if (!b) {
+          next.error = 'grok.com sent a billing reply limitcast does not recognise';
+          continue;
+        }
+        recordCycle(next, b, now);
+        break;
+      } catch (e) {
+        next.error = e instanceof Error ? e.message : 'unknown error';
+      }
     }
   }
   next.readings = next.readings.filter((r) => r.t >= now - KEEP_MS);

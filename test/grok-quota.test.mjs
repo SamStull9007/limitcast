@@ -10,6 +10,7 @@ import {
   grokQuotaDue,
   grokQuotaEnabled,
   grokSamples,
+  parseCursorUsage,
   parseGrokBilling,
   readGrokQuota,
   refreshGrokQuota,
@@ -115,6 +116,76 @@ test('refreshGrokQuota asks grok.com with the auth.x.ai login, records the weekl
   );
 });
 
+test('parseCursorUsage reads a weekly percent from millisecond cycle bounds', () => {
+  assert.deepEqual(parseCursorUsage({ billingCycleStart: String((END - 7 * DAY) * 1000), billingCycleEnd: String(END * 1000), planUsage: { totalPercentUsed: 25.4 } }), {
+    pct: 25.4,
+    start: END - 7 * DAY,
+    end: END,
+  });
+  assert.equal(parseCursorUsage({ planUsage: { autoPercentUsed: 250 } })?.pct, 100);
+  assert.equal(parseCursorUsage({ planUsage: {} }), null);
+  assert.equal(parseCursorUsage(null), null);
+});
+
+test('refreshGrokQuota asks Cursor with the cursor login and does not send it to grok.com', async () => {
+  const { state, home } = sandbox();
+  const auth = JSON.parse(readFileSync(join(home, 'auth.json'), 'utf8'));
+  auth['cursor::session'] = { key: 'tok-cursor', auth_mode: 'oidc', oidc_issuer: 'https://cursor.com', expires_at: '2027-02-07T17:31:06Z' };
+  auth['https://cursor.com.evil.test'] = { key: 'tok-evil', oidc_issuer: 'https://cursor.com.evil.test' };
+  writeFileSync(join(home, 'auth.json'), JSON.stringify(auth));
+  setGrokQuota(true);
+  const calls = [];
+  const fetchFn = async (url, init) => {
+    calls.push({ url: String(url), auth: init.headers.authorization, method: init.method, redirect: init.redirect });
+    return new Response(
+      JSON.stringify({ billingCycleStart: String((END - 7 * DAY) * 1000), billingCycleEnd: String(END * 1000), planUsage: { totalPercentUsed: 25.4 } }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  };
+  const q = await refreshGrokQuota(NOW, { home, fetchFn });
+  assert.equal(q.ok, true);
+  assert.equal(q.label, 'Weekly');
+  assert.equal(q.pct, 25.4);
+  assert.equal(q.reset, END);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage');
+  assert.equal(calls[0].method, 'POST');
+  assert.equal(calls[0].auth, 'Bearer tok-cursor');
+  assert.equal(calls[0].redirect, 'error');
+  assert.doesNotMatch(readFileSync(join(state, 'grok-quota.json'), 'utf8'), /tok-/);
+
+  const denied = [];
+  const expired = await refreshGrokQuota(NOW + 6 * 60_000, {
+    home,
+    fetchFn: async (url) => {
+      denied.push(String(url));
+      return new Response('', { status: 401 });
+    },
+  });
+  assert.deepEqual(denied, ['https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage']);
+  assert.equal(expired.ok, false);
+  assert.match(expired.error, /sign in again in Cursor/);
+});
+
+test('an expired Cursor login falls back to the xAI login, and a lookalike issuer does not', async () => {
+  const { home } = sandbox();
+  const auth = JSON.parse(readFileSync(join(home, 'auth.json'), 'utf8'));
+  auth['cursor::session'] = { key: 'tok-cursor', oidc_issuer: 'https://cursor.com', expires_at: '2020-01-01T00:00:00Z' };
+  auth['https://not-cursor.example'] = { key: 'tok-evil', oidc_issuer: 'https://cursor.com.evil.test' };
+  writeFileSync(join(home, 'auth.json'), JSON.stringify(auth));
+  setGrokQuota(true);
+  const calls = [];
+  const fetchFn = async (url, init) => {
+    calls.push({ url: String(url), auth: init.headers.authorization });
+    return new Response(reply(9, END - 7 * DAY, END), { status: 200 });
+  };
+  const q = await refreshGrokQuota(NOW, { home, fetchFn });
+  assert.equal(q.ok, true);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /^https:\/\/grok\.com\//);
+  assert.equal(calls[0].auth, 'Bearer tok-secret');
+});
+
 test('refreshGrokQuota records why it failed, and a monthly plan gives no weekly samples', async () => {
   const { home } = sandbox();
   setGrokQuota(true);
@@ -159,6 +230,8 @@ test('CLI: grok-usage explains itself, needs Grok installed, and turns off', () 
   writeFileSync(join(env.GROK_HOME, 'config.toml'), '');
   const on = run('grok-usage', 'on'); // no auth.json: it says so instead of failing silently
   assert.match(on.stdout, /reads the login Grok keeps in ~\/\.grok\/auth\.json/);
+  assert.match(on.stdout, /api2\.cursor\.sh/);
+  assert.match(on.stdout, /grok\.com/);
   assert.match(on.stdout, /no Grok login found/);
   assert.equal(on.status, 1);
   assert.match(run('grok-usage', 'off').stdout, /no longer reads your Grok login/);

@@ -130,7 +130,7 @@ const HELP = `limitcast ${VERSION}: stretch your Claude Code, Codex and Grok pla
   limitcast trim [--share]           tokens every session loads before you type, and how much you never use
   limitcast trim --codex             the same for Codex: AGENTS.md size and MCP servers you haven't used
   limitcast trim --grok              the same for Grok: system prompt size and MCP servers you haven't used
-  limitcast grok-usage [on|off]      Grok's weekly % used, from grok.com with the login Grok holds (off by default)
+  limitcast grok-usage [on|off]      Grok's weekly % used, from the Cursor login or grok.com (off by default)
   limitcast memory [dir]             check this project's auto-memory: load cap, broken links, unlinked and oversized files
   limitcast install --optimize       opt-in local loop detection and repository optimizer hooks
   limitcast optimize install --copilot|--pi  install the optional host adapter (--undo removes it)
@@ -382,7 +382,7 @@ if (cmd === '_optimize-hook') {
     /* never break the status line */
   }
   try {
-    // Grok's weekly % comes from grok.com (opt-in); refresh it in the background so no status line waits on the network.
+    // Grok's weekly % comes from the Cursor login when one is stored, otherwise grok.com (opt-in); refresh it in the background so no status line waits on the network.
     if (grokQuotaDue(now)) {
       touchGrokQuota(now);
       spawn(process.execPath, [fileURLToPath(import.meta.url), 'grok-usage', '--refresh'], {
@@ -903,9 +903,9 @@ if (cmd === '_optimize-hook') {
     if (arg) setGrokQuota(arg === 'on');
     if (arg === 'on')
       console.log(
-        'Grok weekly usage is on. About every 5 minutes limitcast reads the login Grok keeps in ~/.grok/auth.json and asks grok.com for your usage. The login goes only to grok.com and is never stored or logged. Turn it off: limitcast grok-usage off',
+        'Grok weekly usage is on. About every 5 minutes limitcast reads the login Grok keeps in ~/.grok/auth.json. A Cursor login is sent only to api2.cursor.sh; otherwise the xAI login is sent only to grok.com. It is never stored or logged. Turn it off: limitcast grok-usage off',
       );
-    if (arg === 'off') console.log('Grok weekly usage is off. limitcast no longer reads your Grok login or contacts grok.com.');
+    if (arg === 'off') console.log('Grok weekly usage is off. limitcast no longer reads your Grok login or contacts Cursor or grok.com.');
     else if (grokQuotaEnabled()) {
       const q = await refreshGrokQuota(now, { force: arg === 'on' });
       console.log(
