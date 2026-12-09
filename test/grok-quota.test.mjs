@@ -117,11 +117,18 @@ test('refreshGrokQuota asks grok.com with the auth.x.ai login, records the weekl
 });
 
 test('parseCursorUsage reads a weekly percent from millisecond cycle bounds', () => {
-  assert.deepEqual(parseCursorUsage({ billingCycleStart: String((END - 7 * DAY) * 1000), billingCycleEnd: String(END * 1000), planUsage: { totalPercentUsed: 25.4 } }), {
-    pct: 25.4,
-    start: END - 7 * DAY,
-    end: END,
-  });
+  assert.deepEqual(
+    parseCursorUsage({
+      billingCycleStart: String((END - 7 * DAY) * 1000),
+      billingCycleEnd: String(END * 1000),
+      planUsage: { totalPercentUsed: 25.4 },
+    }),
+    {
+      pct: 25.4,
+      start: END - 7 * DAY,
+      end: END,
+    },
+  );
   assert.equal(parseCursorUsage({ planUsage: { autoPercentUsed: 250 } })?.pct, 100);
   assert.equal(parseCursorUsage({ planUsage: {} }), null);
   assert.equal(parseCursorUsage(null), null);
@@ -138,7 +145,11 @@ test('refreshGrokQuota asks Cursor with the cursor login and does not send it to
   const fetchFn = async (url, init) => {
     calls.push({ url: String(url), auth: init.headers.authorization, method: init.method, redirect: init.redirect });
     return new Response(
-      JSON.stringify({ billingCycleStart: String((END - 7 * DAY) * 1000), billingCycleEnd: String(END * 1000), planUsage: { totalPercentUsed: 25.4 } }),
+      JSON.stringify({
+        billingCycleStart: String((END - 7 * DAY) * 1000),
+        billingCycleEnd: String(END * 1000),
+        planUsage: { totalPercentUsed: 25.4 },
+      }),
       { status: 200, headers: { 'content-type': 'application/json' } },
     );
   };

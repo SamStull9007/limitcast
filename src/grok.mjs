@@ -528,9 +528,7 @@ export async function refreshGrokQuota(now, { force = false, home = grokHome(), 
       next.error = e instanceof Error ? e.message : 'unknown error';
     }
   } else if (!tokens.length) {
-    next.error = logins.some((login) => login.cursor)
-      ? 'Cursor login expired: sign in again in Cursor'
-      : 'no Grok login found: run `grok login`';
+    next.error = logins.some((login) => login.cursor) ? 'Cursor login expired: sign in again in Cursor' : 'no Grok login found: run `grok login`';
   }
   if (!cursor) {
     for (const token of tokens) {
