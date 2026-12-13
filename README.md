@@ -50,6 +50,10 @@ Use PowerShell, Command Prompt, or Git Bash. If PowerShell blocks `npm.ps1`, use
 
 ## See it in action
 
+![The Limitcast menu-bar summary, then the dashboard it expands to, then the summary again.](https://limitcast.dev/blog/limitcast-0-24/demo.gif)
+
+`limitcast panel` drops that summary from the macOS menu bar. Open dashboard expands the same window. [The 0.24.0 note](https://limitcast.dev/blog/limitcast-0-24/) explains the estimate: Claude context later calls did not send again. It is not a count of tokens saved.
+
 ![Example Limitcast status output. Claude’s five-hour window is 71% used and is projected to run out at 16:40, twenty minutes before its reset.](docs/assets/forecast-preview.png)
 
 In this example, Claude Code is on pace to reach its five-hour limit **20 minutes before it resets**. You could finish the current work, wait to start a parallel job, or use a provider with room left. Once your own readings are available, run `limitcast status` to see the forecast.
