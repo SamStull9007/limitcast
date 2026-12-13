@@ -72,6 +72,7 @@ test('jobsReport groups runs by their first 45 characters, ranks by total start,
   assert.ok(md.indexOf(BASE) < md.indexOf('Slack /'));
   assert.match(md, /smallest starting prompt among these jobs averages 9\.0k \(\/p\); the heaviest job's averages 35\.0k/);
   assert.match(md, /verify it can run without its user and project hooks, including approval and validation hooks/);
+  assert.match(md, /limitcast jobs lean/);
   assert.equal(md.match(/disableAllHooks/g)?.length, 1);
   assert.doesNotMatch(md, /Launch this job with hooks off/);
   assert.match(md, /--setting-sources "" --strict-mcp-config.*drops the claude\.ai connectors/);

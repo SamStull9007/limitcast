@@ -301,10 +301,9 @@ test('install --alerts adds the tool hooks for Codex and Grok beside the guard, 
   install({ guard: false, alerts: true, path: settings, codexPath, grokDir, self });
   const codex = JSON.parse(readFileSync(codexPath, 'utf8')).hooks;
   assert.equal(codex.PostToolUse[0].hooks[0].command, `${self} tool-check --src codex`);
-  assert.equal(
-    codex.PreToolUse.some((h) => h.hooks[0].command.includes('tool-limit')),
-    false,
-  );
+  const view = codex.PreToolUse.filter((h) => h.hooks[0].command.includes('tool-limit'));
+  assert.equal(view.length, 1);
+  assert.equal(view[0].matcher, 'view_image');
   assert.ok(
     codex.PreToolUse.some((h) => h.hooks[0].command.endsWith(' guard')),
     'the guard stays',
@@ -316,6 +315,7 @@ test('install --alerts adds the tool hooks for Codex and Grok beside the guard, 
     grokHooks.PreToolUse.map((h) => h.hooks[0].command),
     [`${self} guard`, `${self} tool-limit --src grok`],
   );
+  assert.equal(grokHooks.UserPromptSubmit[0].hooks[0].command, `${self} prompt-check --src grok`);
   assert.equal(grokHooks.PostToolUse[0].hooks[0].command, `${self} tool-check --src grok`);
   install({ guard: false, alerts: true, path: settings, codexPath, grokDir, self });
   assert.equal(JSON.parse(readFileSync(codexPath, 'utf8')).hooks.PostToolUse.length, 1, 'idempotent');

@@ -153,6 +153,8 @@ The optimizer also has adapters for Copilot CLI and Pi.
 | Review recent usage and guard decisions | `limitcast results` (add `--html` for a dashboard) |
 | Budget subagents as a share of a window | `limitcast budget subagents 15` |
 | Cap subagent starts per type | `limitcast budget type <type> <count>` |
+| Cap new tokens inside one subagent run | `limitcast budget run <tokens>` |
+| Launch lines for the heaviest scheduled jobs | `limitcast jobs lean` |
 | Cap dollars per Claude Code session | `limitcast budget session 5` |
 | Pin a model for a subagent type | `limitcast subagent-model explore sonnet` |
 | Check whether your plan fits | `limitcast plan set max5`, then `limitcast plan` |

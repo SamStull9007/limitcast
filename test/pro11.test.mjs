@@ -125,7 +125,7 @@ test('results: cold-cache holds and subagent totals', () => {
   assert.match(text, /Held 1 message sent after the prompt cache had expired/);
 });
 
-test('CLI hooks: a cold-cache prompt is held once, then goes through; a receipt is shown and logged', () => {
+test('CLI hooks: a cold-cache prompt is held twice, then the third send goes through; a receipt is shown and logged', () => {
   const state = tmp('lc-cli11-');
   const env = { ...process.env, LIMITCAST_STATE: state, XDG_CONFIG_HOME: tmp('lc-cli11-cfg-') };
   delete env.LIMITCAST_ALLOW;
@@ -140,7 +140,10 @@ test('CLI hooks: a cold-cache prompt is held once, then goes through; a receipt 
   const first = JSON.parse(execFileSync('node', [bin, 'prompt-check'], { env, input: prompt }).toString());
   assert.equal(first.decision, 'block');
   assert.match(first.reason, /idle for 90 minutes.*250k tokens.*≈1\.5% of your 5-hour window/);
-  assert.equal(execFileSync('node', [bin, 'prompt-check'], { env, input: prompt }).toString(), ''); // sent again: goes through
+  const second = JSON.parse(execFileSync('node', [bin, 'prompt-check'], { env, input: prompt }).toString());
+  assert.equal(second.decision, 'block');
+  assert.match(second.reason, /still re-sends 250k tokens.*\/compact/);
+  assert.equal(execFileSync('node', [bin, 'prompt-check'], { env, input: prompt }).toString(), ''); // third send goes through
 
   const sub = join(tmp('lc-subtr-'), 'agent-x.jsonl');
   writeFileSync(sub, `${JSON.stringify({ message: { id: 'm', usage: { input_tokens: 100_000, cache_read_input_tokens: 1_000_000 } } })}\n`);

@@ -192,6 +192,41 @@ export function setTypeCap(type, count) {
   });
 }
 
+/** New tokens one subagent run may use before its next tool call is held. Null until set. */
+export function getRunCap() {
+  try {
+    const v = JSON.parse(readFileSync(configFile(), 'utf8')).subagentRunTokens;
+    return typeof v === 'number' && v >= 1000 && v <= 50_000_000 ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/** @param {number|null} tokens */
+export function setRunCap(tokens) {
+  updateConfig((cfg) => ({ ...cfg, subagentRunTokens: tokens }));
+}
+
+/**
+ * Deny reason once a Claude Code subagent transcript is past the per-run cap. Other transcripts are left alone.
+ * @param {unknown} path
+ * @param {number|null} [cap]
+ */
+export function runCapReason(path, cap = getRunCap()) {
+  if (!cap || typeof path !== 'string' || !/[/\\]subagents[/\\]/.test(path)) return null;
+  let fresh = 0;
+  try {
+    fresh = subagentUsage(path).fresh;
+  } catch {
+    return null;
+  }
+  if (fresh < cap) return null;
+  return (
+    `limitcast: this subagent has used ${k(fresh)} new tokens, past your ${k(cap)} cap for one run. It stops here. ` +
+    'Raise it with `limitcast budget run <tokens>`, turn it off with `limitcast budget run off`, or set LIMITCAST_ALLOW=1.'
+  );
+}
+
 /**
  * Deny reason once the guard has admitted `already` starts of this type in a session, or null to allow.
  * @param {string} type

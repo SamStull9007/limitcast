@@ -106,6 +106,7 @@ function installSettings(
   }
   if (guard) {
     upsertGuard(cfg, { matcher: 'Task|Agent', hooks: [{ type: 'command', command: `${self} guard`, timeout: 10 }] });
+    upsertHook(cfg, 'PreToolUse', { matcher: '', hooks: [{ type: 'command', command: `${self} run-budget`, timeout: 10 }] }, isRunBudget);
     upsertHook(cfg, 'UserPromptSubmit', { hooks: [{ type: 'command', command: `${self} prompt-check`, timeout: 10 }] }, isPromptCheck);
     upsertHook(cfg, 'SubagentStop', { matcher: '', hooks: [{ type: 'command', command: `${self} subagent-receipt`, timeout: 15 }] }, isReceipt);
     changes.push('added the Claude Code subagent guard, subagent receipts and the cold-cache warning');
@@ -132,6 +133,12 @@ function installSettings(
   if (guard && existsSync(join(codexPath, '..'))) {
     const codex = read(codexPath);
     upsertGuard(codex, { matcher: CODEX_MATCHER, hooks: [{ type: 'command', command: `${self} guard`, timeout: 10 }] });
+    upsertHook(
+      codex,
+      'UserPromptSubmit',
+      { matcher: '', hooks: [{ type: 'command', command: `${self} prompt-check --src codex`, timeout: 10 }] },
+      isPromptCheck,
+    );
     // A subagent's stop clears the duplicate-spawn hold; without it a finished spawn blocks its own retry for 30 minutes.
     upsertHook(codex, 'SubagentStop', { matcher: '', hooks: [{ type: 'command', command: `${self} subagent-receipt`, timeout: 15 }] }, isReceipt);
     // Codex has no status line, so its limit notifications (limitcast notify on) are raised from a throttled Stop hook.
@@ -143,7 +150,8 @@ function installSettings(
   }
   if (alerts && existsSync(join(codexPath, '..'))) {
     const codex = read(codexPath);
-    // Codex has no native Read/Grep controls. Keep result notices and remove the legacy generic MCP pre-call hold.
+    // Codex has no native Read/Grep controls. Keep result notices. The pre-call hold is view_image only:
+    // its results run tens of thousands of tokens, and a generic MCP hold is not safe.
     upsertHook(
       codex,
       'PostToolUse',
@@ -151,6 +159,12 @@ function installSettings(
       isToolCheck,
     );
     removeHooks(codex, 'PreToolUse', isToolLimit);
+    upsertHook(
+      codex,
+      'PreToolUse',
+      { matcher: 'view_image', hooks: [{ type: 'command', command: `${self} tool-limit --src codex`, timeout: 10 }] },
+      isToolLimit,
+    );
     upsertHook(
       codex,
       'SessionStart',
@@ -305,6 +319,7 @@ function uninstallSettings({ path = settingsPath(), codexPath = codexHooksPath()
     ['SubagentStop', isReceipt, 'subagent receipts'],
     ['PostToolUse', isToolCheck, 'the large tool-output notice'],
     ['PreToolUse', isToolLimit, 'the fat-tool limit check'],
+    ['PreToolUse', isRunBudget, 'the per-run subagent token cap'],
   ])) {
     if (removeHooks(cfg, event, mine)) changes.push(`removed ${what}`);
   }
@@ -316,6 +331,7 @@ function uninstallSettings({ path = settingsPath(), codexPath = codexHooksPath()
     const ours = (/** @type {any} */ h) => isOptimizer(h) || isReceipt(h) || isToolCheck(h) || isToolLimit(h) || isCodexNotify(h) || isAlert(h);
     if (list.some(isGuard) || Object.values(codex.hooks ?? {}).some((entries) => entries.some(ours))) {
       removeHooks(codex, 'PreToolUse', (h) => isGuard(h) || isToolLimit(h));
+      removeHooks(codex, 'UserPromptSubmit', isPromptCheck);
       removeHooks(codex, 'SubagentStop', isReceipt);
       removeHooks(codex, 'PostToolUse', isToolCheck);
       removeHooks(codex, 'Stop', isCodexNotify);
@@ -373,6 +389,7 @@ const isPromptCheck = runs(/\bprompt-check\b/);
 const isReceipt = runs(/\bsubagent-receipt\b/);
 const isToolCheck = runs(/\btool-check\b/);
 const isToolLimit = runs(/\btool-limit\b/);
+const isRunBudget = runs(/\brun-budget\b/);
 const isCodexNotify = runs(/\bcodex-notify\b/);
 const isOptimizer = runs(/\b_optimize-hook\b/);
 

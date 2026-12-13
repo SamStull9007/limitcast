@@ -9,6 +9,7 @@ import { stateDir } from './store.mjs';
 // once with its cost; sending it again goes through.
 
 const MIN_TOKENS = 100_000;
+const LARGE_PROMPT = 30_000; // a pasted message worth holding once
 const stateFile = () => join(stateDir(), 'cold.json');
 
 /**
@@ -72,6 +73,78 @@ const pct = (/** @type {number} */ x) => `${x < 1 ? x.toFixed(2) : x.toFixed(1)}
  */
 export function firstWarning(sid, lastT) {
   return claim(lastT, sid);
+}
+
+/**
+ * 1 the first time this pause is held, 2 when the same context is sent again still cold, 0 after that.
+ * A new model call (a /compact changes the latest timestamp) starts the count over.
+ * @param {string} sid
+ * @param {number} lastT
+ * @returns {0|1|2}
+ */
+export function warningStep(sid, lastT) {
+  /** @type {Record<string, number>} */
+  let seen = {};
+  try {
+    seen = JSON.parse(readFileSync(stateFile(), 'utf8'));
+  } catch {
+    /* first warning */
+  }
+  const again = `${sid}#`;
+  const same = seen[sid] === lastT;
+  const n = same ? Number(seen[again] ?? 1) : 0;
+  if (n >= 2) return 0;
+  const next = /** @type {1|2} */ (n + 1);
+  const keep = Object.entries(seen)
+    .filter(([k]) => k !== sid && k !== again)
+    .slice(-48);
+  mkdirSync(stateDir(), { recursive: true });
+  writeFileSync(stateFile(), JSON.stringify(Object.fromEntries([...keep, [sid, lastT], [again, next]])));
+  return next;
+}
+
+/**
+ * The second hold: the resend did not shrink the context.
+ * @param {NonNullable<ReturnType<typeof coldCost>>} c
+ */
+export function stillColdMessage(c) {
+  return (
+    `limitcast: this session still re-sends ${Math.round(c.tokens / 1000)}k tokens. Run /compact to shrink it. ` +
+    'Send the message once more to go ahead anyway.'
+  );
+}
+
+/**
+ * A user message large enough to hold once. Background task notes and /compact are left alone.
+ * @param {unknown} prompt
+ * @returns {{tokens:number, hash:number}|null}
+ */
+export function largePrompt(prompt) {
+  const p = String(prompt ?? '').trimStart();
+  if (!p || p.startsWith('<') || /^\/(compact|clear)\b/.test(p)) return null;
+  const tokens = Math.round(p.length / 4);
+  if (tokens < LARGE_PROMPT) return null;
+  let hash = p.length;
+  const head = p.slice(0, 80);
+  for (let i = 0; i < head.length; i++) hash = (hash * 33 + head.charCodeAt(i)) >>> 0;
+  return { tokens, hash };
+}
+
+/** @param {{tokens:number}} p */
+export function largePromptMessage(p) {
+  return (
+    `limitcast: this message is about ${Math.round(p.tokens / 1000)}k tokens. Point at the file instead of pasting it. ` +
+    'Send the message again to go ahead anyway.'
+  );
+}
+
+/**
+ * True the first time this session sends this large message.
+ * @param {string} sid
+ * @param {number} hash
+ */
+export function firstLarge(sid, hash) {
+  return claim(hash, `p:${sid}`);
 }
 
 /**

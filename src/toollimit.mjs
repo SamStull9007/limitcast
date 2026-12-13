@@ -2,7 +2,7 @@
 import { appendFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stateDir, writeAtomic } from './store.mjs';
-import { toolKey } from './toolcheck.mjs';
+import { mcpParts, toolKey } from './toolcheck.mjs';
 
 // PreToolUse: a native Read/Grep whose recent results are fat is bounded before it runs.
 // Rewriting a limit that is already present but huge keeps the call and caps it. Bash and WebFetch are left
@@ -20,6 +20,8 @@ export function fatStat(stat) {
 }
 
 const READ_CAP = 400;
+const MCP_CAP = 100;
+const READ_FIT_TOKENS = 8_000;
 const LIMIT_KEYS = new Set(['limit', 'max_results', 'maxresults', 'page_size', 'pagesize', 'top_k', 'topk', 'first']);
 
 /** @typedef {{avg:number, calls:number}} ToolStat */
@@ -124,10 +126,31 @@ export function findLimits(input) {
 }
 
 /**
- * @param {any} input
- * @param {string[]} path
- * @param {number} value
+ * Cap a HubSpot search page. A limit already within the cap is left as the caller set it.
+ * @param {any} obj
+ * @param {ToolStat} stat
+ * @param {boolean} rewrite
  */
+function pageDecision(obj, stat, rewrite) {
+  const limits = findLimits(obj);
+  if (limits.some((f) => f.value > 0 && f.value <= MCP_CAP)) return null;
+  const big = limits.find((f) => f.value > MCP_CAP);
+  if (big && !rewrite) {
+    return {
+      deny: `limitcast: HubSpot search results average ≈${k(stat.avg)} tokens a call over ${stat.calls} calls. Use a limit of ${MCP_CAP} or fewer (this call asked for ${big.value}), then retry. Set LIMITCAST_ALLOW=1 to run it as written.`,
+    };
+  }
+  if (big) {
+    return {
+      updatedInput: setAt(obj, big.path, MCP_CAP),
+      reason: `limitcast: HubSpot search results average ≈${k(stat.avg)} tokens a call, so this limit was lowered to ${MCP_CAP}. Set LIMITCAST_ALLOW=1 to keep ${big.value}.`,
+    };
+  }
+  return {
+    deny: `limitcast: HubSpot search results average ≈${k(stat.avg)} tokens a call over ${stat.calls} calls. This call sets no limit. Add a limit of ${MCP_CAP} or fewer, then retry. Set LIMITCAST_ALLOW=1 to run it as written.`,
+  };
+}
+
 function setAt(input, path, value) {
   const copy = structuredClone(input);
   let node = copy;
@@ -137,6 +160,44 @@ function setAt(input, path, value) {
 }
 
 const k = (/** @type {number} */ n) => `${Math.max(1, Math.round(n / 1000))}k`;
+
+/**
+ * A Read of a file that is already inside the cap. Missing files stay capped: the history says this tool runs fat.
+ * @param {string} filePath
+ */
+export function readFits(filePath) {
+  try {
+    const st = statSync(filePath);
+    if (!st.isFile() || st.size > 2_000_000) return false;
+    if (st.size / 4 <= 2_000) return true;
+    const text = readFileSync(filePath, 'utf8');
+    return text.split('\n').length <= READ_CAP && text.length / 4 <= READ_FIT_TOKENS;
+  } catch {
+    return false;
+  }
+}
+
+/** @param {any} obj */
+function readArg(obj) {
+  for (const key of ['file_path', 'path', 'filePath']) {
+    const value = obj?.[key];
+    if (typeof value === 'string' && value.trim()) return value;
+  }
+  return null;
+}
+
+/**
+ * HubSpot search and query tools, whose `limit` is a page size. Every other MCP tool stays untouched:
+ * an argument named limit can be a business field.
+ * @param {string} toolName
+ * @param {'claude'|'codex'|'grok'} host
+ */
+function pagedHubSpot(toolName, host) {
+  const mcp = mcpParts(toolName, host);
+  if (!mcp || !/hubspot/i.test(mcp.server)) return null;
+  if (mcp.tool === 'query_crm_data' || mcp.tool.startsWith('search_')) return mcp;
+  return null;
+}
 
 /**
  * What to do with one tool call, or null to leave it alone.
@@ -150,14 +211,21 @@ const k = (/** @type {number} */ n) => `${Math.max(1, Math.round(n / 1000))}k`;
  */
 export function toolLimitDecision(toolName, input, stats, { host = 'claude', rewrite = true } = {}) {
   const key = toolKey(toolName, host);
-  // MCP argument names do not establish pagination or read-only semantics. Their PostToolUse notices remain available.
-  if (toolName.startsWith('mcp__') || key.startsWith('mcp:')) return null;
+  const paged = pagedHubSpot(toolName, host);
+  if ((toolName.startsWith('mcp__') || key.startsWith('mcp:')) && !paged) return null;
   const stat = stats?.[key];
-  // A high total qualifies Read and Grep the same way a high average does. MCP stays untouched: an argument
-  // named limit can be a business field, so result history never authorizes a hold or a rewrite.
+  if (key === 'view_image' || toolName === 'view_image') {
+    if (!fatStat(stat)) return null;
+    return {
+      deny: `limitcast: view_image results average ≈${k(stat.avg)} tokens a call over ${stat.calls} calls. Attach a smaller image, then retry. Set LIMITCAST_ALLOW=1 to run it as written.`,
+    };
+  }
+  // A high total qualifies Read and Grep the same way a high average does. HubSpot search is the one MCP
+  // family whose limit is a page size; every other MCP tool stays untouched.
   if (!fatStat(stat)) return null;
   const args = typeof input === 'string' ? tryJson(input) : input;
   const obj = args && typeof args === 'object' ? args : {};
+  if (paged) return stat ? pageDecision(obj, stat, rewrite) : null;
   if (toolName === 'Grep' || key === 'Grep') {
     const path = /** @type {any} */ (obj).path ?? /** @type {any} */ (obj).file_path;
     const glob = /** @type {any} */ (obj).glob;
@@ -167,6 +235,8 @@ export function toolLimitDecision(toolName, input, stats, { host = 'claude', rew
     };
   }
   if (toolName !== 'Read' && key !== 'Read') return null;
+  const file = readArg(obj);
+  if (file && readFits(file)) return null;
   const cap = READ_CAP;
   const limits = findLimits({ limit: obj.limit });
   if (limits.some((f) => f.value > 0 && f.value <= cap)) return null;

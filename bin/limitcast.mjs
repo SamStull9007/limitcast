@@ -26,7 +26,17 @@ import {
 import { calibrate, limitChange, limitChangeMessage, windowPct } from '../src/calibrate.mjs';
 import { applyCodexTrim, codexConfigPath, codexServers, codexStartup, codexTrimReport, codexUsedServers, undoCodexTrim } from '../src/codex.mjs';
 import { codexHooks, trustLine } from '../src/codex-trust.mjs';
-import { coldCost, coldMessage, coldNotice, firstNotice, firstWarning } from '../src/cold.mjs';
+import {
+  coldCost,
+  coldMessage,
+  coldNotice,
+  firstLarge,
+  firstNotice,
+  largePrompt,
+  largePromptMessage,
+  stillColdMessage,
+  warningStep,
+} from '../src/cold.mjs';
 import { overviewHtml, overviewModel, stripStart, topClaudeProject } from '../src/dashboard.mjs';
 import { unknownFlag } from '../src/flags.mjs';
 import { forecastAll, oneClaudeAccount, resetTarget } from '../src/forecast.mjs';
@@ -38,6 +48,7 @@ import {
   grokConfigPath,
   grokHistory,
   grokPresent,
+  grokPromptHold,
   grokQuotaDue,
   grokQuotaEnabled,
   grokQuotaSamples,
@@ -91,13 +102,16 @@ import { KEEP_MS, load, record, stateDir } from '../src/store.mjs';
 import {
   budgetSpent,
   getBudget,
+  getRunCap,
   getSubagentModels,
   getTodayHold,
   getTypeCaps,
   loadSubagents,
   logSubagent,
   receiptMessage,
+  runCapReason,
   setBudget,
+  setRunCap,
   setSubagentModel,
   setTodayHold,
   setTypeCap,
@@ -112,7 +126,7 @@ import { activityKnown, baseline, contributors, measuredSavings, shareSummary, s
 import { checkForUpdate, isNewer, lastUpdateCheck, setUpdateCheck, updateCheckEnabled, updateNote, upgradeNote, whatsNew } from '../src/updates.mjs';
 import { claudeRoot, grokRoot, readUsage } from '../src/usage.mjs';
 import { dailyDue, foldEvents, loadValue, saveValue, scanSessions, valuePeriod, valueSection, valueTotals } from '../src/value.mjs';
-import { attribute, hostWhyReport, jobsReport, whyReport, whySessions, whySlices } from '../src/where.mjs';
+import { attribute, hostWhyReport, jobsReport, leanBaseline, leanReport, whyReport, whySessions, whySlices } from '../src/where.mjs';
 
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const HELP = `limitcast ${VERSION}: stretch your Claude Code, Codex and Grok plans
@@ -164,6 +178,8 @@ const HELP = `limitcast ${VERSION}: stretch your Claude Code, Codex and Grok pla
   limitcast budget subagents <percent>|off   hold new subagents once they used that much of the 5-hour window
   limitcast budget type <type> <count>|off   hold new subagents of that type after the guard admits
                                              that many starts in the session (Claude, Codex and Grok)
+  limitcast budget run <tokens>|off          hold the next tool once a subagent's own transcript
+                                             passes that many new tokens (off until set)
   limitcast subagent-model <type> <model>|off  run new subagents of that type on sonnet, opus, haiku, grok-… or a model id
   limitcast plan [--days N]                  does your Claude plan fit your use? Hit-limit and headroom evidence, and the monthly price difference
   limitcast plan set <pro|max5|max20>|off    tell limitcast which Claude plan you are on
@@ -190,6 +206,8 @@ const HELP = `limitcast ${VERSION}: stretch your Claude Code, Codex and Grok pla
                                              ledgers do not name the tool
   limitcast report --jobs [--days N]         the scheduled (headless) jobs that spend the most tokens just starting,
                                              and which startup piece changed between two runs of the same job
+  limitcast jobs lean [--check] [--days N]   launch lines for the heaviest headless jobs; --check compares
+                                             the latest start with the sizes saved last time
   (status line: points to another account with room, and suggests /compact past ~150k tokens a call)
 
   Used by Claude Code, Codex and Grok (set up by install)
@@ -197,6 +215,7 @@ const HELP = `limitcast ${VERSION}: stretch your Claude Code, Codex and Grok pla
   limitcast guard                     PreToolUse hook
   limitcast prompt-check              UserPromptSubmit hook: the cold-cache notice and hold
   limitcast tool-limit                PreToolUse hook: a fat tool call that sets no limit
+  limitcast run-budget                PreToolUse hook: stop a subagent past its per-run token cap
   limitcast subagent-receipt          SubagentStop hook: what the subagent cost
   limitcast drift [--hook]            SessionStart hook: compare starting context with the last session
 `;
@@ -204,7 +223,9 @@ const HELP = `limitcast ${VERSION}: stretch your Claude Code, Codex and Grok pla
 const [cmd, ...args] = process.argv.slice(2);
 const now = Date.now();
 // Hooks run unattended and fail open; everything else rejects a mistyped option instead of ignoring it.
-const typo = ['guard', 'prompt-check', 'tool-check', 'tool-limit', 'subagent-receipt', 'codex-notify', 'drift', 'statusline'].includes(cmd)
+const typo = ['guard', 'prompt-check', 'tool-check', 'tool-limit', 'run-budget', 'subagent-receipt', 'codex-notify', 'drift', 'statusline'].includes(
+  cmd,
+)
   ? undefined
   : unknownFlag(args);
 if (typo) {
@@ -449,26 +470,44 @@ if (cmd === '_optimize-hook') {
     console.error(`limitcast guard skipped: ${e instanceof Error ? e.message : e}`);
   }
 } else if (cmd === 'prompt-check') {
-  // UserPromptSubmit hook: hold the first message after the prompt cache expired, once, with its cost.
-  // The opt-in hook warns once and fails open on errors.
+  // UserPromptSubmit hook: hold a huge paste once, hold a cold resume until it shrinks or is sent twice,
+  // and on Grok hold once when the 5-hour dollar cap is already spent. Fails open.
   try {
     const hook = JSON.parse(readStdin());
+    const host = hookHost();
+    if (process.env.LIMITCAST_ALLOW === '1') process.exit(0);
+    const sid = String(hook.session_id ?? hook.sessionId ?? '');
+    const big = largePrompt(hook?.prompt);
+    if (big && firstLarge(sid, big.hash)) {
+      logBlock({ t: now, kind: 'prompt', src: host, win: host === 'codex' ? '7d' : '5h', pct: 0, wall: now, reset: now, tokens: big.tokens, sid });
+      console.log(JSON.stringify({ decision: 'block', reason: largePromptMessage(big) }));
+      process.exit(0);
+    }
+    if (host === 'grok') {
+      const held = grokPromptHold(hook, now);
+      if (held?.hold) {
+        logBlock({ t: now, kind: 'grok-spend', src: 'grok', win: '5h', pct: held.usd, wall: now, reset: now, sid });
+        console.log(JSON.stringify({ decision: 'block', reason: held.message }));
+      }
+      process.exit(0);
+    }
+    if (host === 'codex') process.exit(0);
     const path = hook?.transcript_path;
     // The session's dollar cap comes first: it speaks for the whole session, the cold-cache warning only for this pause.
-    const spend = process.env.LIMITCAST_ALLOW !== '1' ? promptSpend(hook) : null;
+    const spend = promptSpend(hook);
     if (spend) {
       if (spend.hold) logBlock({ t: now, kind: 'spend', src: 'claude', win: '5h', pct: spend.usd, wall: now, reset: now, sid: hook.session_id });
       console.log(JSON.stringify(spend.hold ? { decision: 'block', reason: spend.message } : { systemMessage: spend.message }));
       process.exit(0);
     }
-    const last = process.env.LIMITCAST_ALLOW !== '1' && typeof path === 'string' && existsSync(path) ? lastCall(path) : null;
+    const last = typeof path === 'string' && existsSync(path) ? lastCall(path) : null;
     const c = coldCost(hook?.prompt, last, now, {
       minutes: Number(process.env.LIMITCAST_CACHE_MINUTES ?? 60),
       noticeMinutes: Number(process.env.LIMITCAST_CACHE_NOTICE_MINUTES ?? 5),
       calib: loadValue().calib,
     });
-    const sid = String(hook.session_id ?? '');
-    if (c && last && c.hold && firstWarning(sid, last.t)) {
+    const step = c && last && c.hold ? warningStep(sid, last.t) : 0;
+    if (c && last && step) {
       logBlock({
         t: now,
         kind: 'cold',
@@ -480,7 +519,7 @@ if (cmd === '_optimize-hook') {
         tokens: c.tokens,
         sid: hook.session_id,
       });
-      console.log(JSON.stringify({ decision: 'block', reason: coldMessage(c) }));
+      console.log(JSON.stringify({ decision: 'block', reason: step === 2 ? stillColdMessage(c) : coldMessage(c) }));
     } else if (c && last && !c.hold && firstNotice(sid, last.t)) {
       logBlock({
         t: now,
@@ -504,6 +543,25 @@ if (cmd === '_optimize-hook') {
   if (process.env.LIMITCAST_ALLOW === '1') process.exit(0);
   try {
     const hook = JSON.parse(readStdin());
+    // A subagent past its own token cap stops on the next tool, including Read and Grep before the run-budget hook is loaded.
+    const runCap = runCapReason(hook?.transcript_path ?? hook?.transcriptPath);
+    if (runCap) {
+      const host = hookHost();
+      logBlock({
+        t: now,
+        kind: 'run',
+        src: host,
+        win: host === 'codex' ? '7d' : '5h',
+        pct: 0,
+        wall: now,
+        reset: now,
+        sid: hook.session_id ?? hook.sessionId,
+      });
+      console.log(
+        JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: runCap } }),
+      );
+      process.exit(0);
+    }
     // `--src codex|grok` (set by install) reads that tool's payload and its live-learned sizes; Claude's come from `report --why`.
     const host = hookHost();
     if (host === 'grok') settleGrokReceipts();
@@ -547,6 +605,21 @@ if (cmd === '_optimize-hook') {
             updatedInput: d.updatedInput,
           },
         }),
+      );
+    }
+  } catch {
+    /* a hook must never break the session */
+  }
+} else if (cmd === 'run-budget') {
+  // PreToolUse hook (installed with --guard). Every tool in a subagent transcript stops once that run is past the cap.
+  if (process.env.LIMITCAST_ALLOW === '1') process.exit(0);
+  try {
+    const hook = JSON.parse(readStdin());
+    const reason = runCapReason(hook?.transcript_path ?? hook?.transcriptPath);
+    if (reason) {
+      logBlock({ t: now, kind: 'run', src: 'claude', win: '5h', pct: 0, wall: now, reset: now, sid: hook.session_id ?? hook.sessionId });
+      console.log(
+        JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } }),
       );
     }
   } catch {
@@ -775,10 +848,27 @@ if (cmd === '_optimize-hook') {
     if (getTodayHold() && !installedFeatures().guard) console.log('The hold is enforced by the guard: limitcast install --guard');
     process.exit(0);
   }
+  if (args[0] === 'run') {
+    const value = args[1];
+    const tokens = Number(value);
+    if (value !== undefined && value !== 'off' && !(Number.isInteger(tokens) && tokens >= 1000 && tokens <= 50_000_000)) {
+      console.log('Usage: limitcast budget run <tokens, 1000-50000000>|off');
+      process.exit(1);
+    }
+    if (value !== undefined) setRunCap(value === 'off' ? null : tokens);
+    const cap = getRunCap();
+    console.log(
+      cap
+        ? `Per-run cap: ${cap} new tokens. Once a Claude Code subagent's own transcript passes that, its next tool call is held. Raise it: limitcast budget run <tokens>. Turn it off: limitcast budget run off. The guard installs the run-budget hook, which checks every tool; Read and Grep are also checked by tool-limit. Then restart Claude Code.`
+        : 'No per-run token cap. Set one: limitcast budget run 200000',
+    );
+    if (cap && !installedFeatures().guard) console.log('The cap is enforced by the guard: limitcast install --guard');
+    process.exit(0);
+  }
   const value = args[1];
   if (args[0] !== 'subagents' || (value !== undefined && value !== 'off' && !(Number(value) > 0 && Number(value) <= 100))) {
     console.log(
-      'Usage: limitcast budget subagents <percent of the 5-hour window, 1-100>|off\n       limitcast budget type <subagent-type> <count per session, 1-100>|off\n       limitcast budget grok <usd>|off\n       limitcast budget session <usd>|off\n       limitcast budget today on|off',
+      'Usage: limitcast budget subagents <percent of the 5-hour window, 1-100>|off\n       limitcast budget type <subagent-type> <count per session, 1-100>|off\n       limitcast budget run <tokens, 1000-50000000>|off\n       limitcast budget grok <usd>|off\n       limitcast budget session <usd>|off\n       limitcast budget today on|off',
     );
     process.exit(1);
   }
@@ -797,6 +887,31 @@ if (cmd === '_optimize-hook') {
     console.log(
       'limitcast prices subagents from your own limit readings, which takes about a day of use; until then nothing counts against the budget.',
     );
+} else if (cmd === 'jobs') {
+  if (args[0] !== 'lean') {
+    console.log('Usage: limitcast jobs lean [--check] [--days N]');
+    process.exit(1);
+  }
+  const since = now - days() * 86400_000;
+  const r = attribute(await whySessions(claudeRoot(), since), since);
+  const file = join(stateDir(), 'job-baselines.json');
+  /** @type {Record<string, {tokens:number, at:number}>} */
+  let saved = {};
+  if (args.includes('--check')) {
+    try {
+      const parsed = JSON.parse(readFileSync(file, 'utf8'));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) saved = parsed;
+    } catch {
+      saved = {};
+    }
+    console.log(forTerminal(leanReport(r, saved)));
+  } else {
+    console.log(forTerminal(leanReport(r, {})));
+    mkdirSync(stateDir(), { recursive: true });
+    writeFileSync(file, JSON.stringify(leanBaseline(r)));
+    console.log('Saved start sizes. After the jobs run again: limitcast jobs lean --check');
+  }
+  process.exit(0);
 } else if (cmd === 'install') {
   const wantGuard = args.includes('--guard');
   const wantAlerts = args.includes('--alerts');

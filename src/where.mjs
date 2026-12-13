@@ -471,18 +471,14 @@ function driftSection(ranked) {
  * @param {ReturnType<typeof attribute>} r
  * @param {{since:number, now:number}} o
  */
-export function jobsReport(r, { since, now }) {
-  const day = (/** @type {number} */ t) => new Date(t).toLocaleDateString('sv-SE');
-  const lines = [
-    '# limitcast: heaviest scheduled-job starts',
-    '',
-    `${day(since)} to ${day(now)} · headless runs (started by scripts and tools, not from the CLI) · Claude Code only`,
-    '',
-  ];
-  if (!r.starts.length) return [...lines, 'No headless runs in this period.'].join('\n');
-  /** @type {Map<string, {runs:number, tokens:number, size:number, calls:number, cold:number, coldTokens:number, warmTokens:number, starts:typeof r.starts}>} */
+/**
+ * Headless runs grouped by the first 45 characters of their prompt.
+ * @param {ReturnType<typeof attribute>['starts']} starts
+ */
+function groupStarts(starts) {
+  /** @type {Map<string, {runs:number, tokens:number, size:number, calls:number, cold:number, coldTokens:number, warmTokens:number, starts:typeof starts}>} */
   const jobs = new Map();
-  for (const s of r.starts) {
+  for (const s of starts) {
     const k = s.prompt.slice(0, 45) || s.project || '(unknown)';
     const j = jobs.get(k) ?? { runs: 0, tokens: 0, size: 0, calls: 0, cold: 0, coldTokens: 0, warmTokens: 0, starts: [] };
     j.runs++;
@@ -496,6 +492,31 @@ export function jobsReport(r, { since, now }) {
     j.starts.push(s);
     jobs.set(k, j);
   }
+  return jobs;
+}
+
+/** @param {{tools?:string[], startup?:import('./startup.mjs').Piece[]}|undefined} latest */
+function connectors(latest) {
+  /** @type {Set<string>} */
+  const loaded = new Set();
+  for (const p of latest?.startup ?? []) {
+    if (p.group === 'MCP server instructions' || (p.group === 'Tool names' && p.name !== '(built-in)')) loaded.add(p.name);
+  }
+  const called = new Set((latest?.tools ?? []).filter((t) => t.startsWith('mcp:')).map((t) => t.slice(4).toLowerCase()));
+  const unused = [...loaded].filter((n) => !called.has(n.toLowerCase())).sort();
+  return { called: [...called].sort(), unused };
+}
+
+export function jobsReport(r, { since, now }) {
+  const day = (/** @type {number} */ t) => new Date(t).toLocaleDateString('sv-SE');
+  const lines = [
+    '# limitcast: heaviest scheduled-job starts',
+    '',
+    `${day(since)} to ${day(now)} · headless runs (started by scripts and tools, not from the CLI) · Claude Code only`,
+    '',
+  ];
+  if (!r.starts.length) return [...lines, 'No headless runs in this period.'].join('\n');
+  const jobs = groupStarts(r.starts);
   const share = (/** @type {number} */ n) => `${Math.round((n / r.total) * 100)}%`;
   lines.push(
     `${r.starts.length} headless runs spent ${fmt(r.startHeadless)} new tokens just starting: ${share(r.startHeadless)} of all new tokens.`,
@@ -526,9 +547,68 @@ export function jobsReport(r, { since, now }) {
     '',
     'To leave out everything else too, add `--setting-sources "" --strict-mcp-config` (and `--mcp-config` for the servers it uses). That also drops the claude.ai connectors, plugins and permission rules, so a job that reads from one (HubSpot, Slack) cannot use it. Pass `--model` and `--permission-mode`, and check the job still does what it should.',
     '',
+    'Per-job launch lines, and a check that the next start got smaller: `limitcast jobs lean`.',
+    '',
     '_Estimated from your local transcripts. A job is its first 45 characters of prompt, so runs of the same job group together._',
   );
   return lines.join('\n');
+}
+
+/**
+ * Launch lines for the three heaviest jobs, and how the latest start compares with a saved baseline.
+ * @param {ReturnType<typeof attribute>} r
+ * @param {Record<string, {tokens:number, at:number}>} [saved]
+ */
+export function leanReport(r, saved = {}) {
+  const lines = ['# limitcast: lean launches for the heaviest jobs', ''];
+  const ranked = [...groupStarts(r.starts)].sort((a, b) => b[1].tokens - a[1].tokens).slice(0, 3);
+  if (!ranked.length) return [...lines, 'No headless runs in this period.'].join('\n');
+  for (const [name, job] of ranked) {
+    const latest = [...job.starts].sort((a, b) => a.t - b.t).at(-1);
+    const use = latest ? connectors(latest) : { called: [], unused: [] };
+    const label = name.replace(/\|/g, '/').slice(0, 45);
+    const avg = Math.round(job.tokens / job.runs);
+    lines.push(`## ${label}`, '', `${job.runs} runs, ${fmt(avg)} new tokens at start on average.`);
+    const prior = saved[name];
+    if (prior && latest && Number.isFinite(prior.tokens)) {
+      const delta = latest.tokens - prior.tokens;
+      lines.push(
+        delta < 0
+          ? `Latest start is ${fmt(latest.tokens)}, ${fmt(-delta)} under the saved ${fmt(prior.tokens)}.`
+          : `Latest start is ${fmt(latest.tokens)}. Saved baseline was ${fmt(prior.tokens)}.`,
+      );
+    }
+    lines.push(
+      '',
+      'Launch with user and project hooks off. This keeps the claude.ai connectors:',
+      '',
+      'claude -p --settings \'{"disableAllHooks": true}\'',
+      '',
+    );
+    if (use.called.length) lines.push(`Called on the main thread: ${use.called.join(', ')}.`);
+    if (use.unused.length)
+      lines.push(
+        `Loaded at start without a main-thread call: ${use.unused.join(', ')}. Leave those off for this job when the run does not need them.`,
+      );
+    lines.push('');
+  }
+  lines.push('`limitcast jobs lean` saves these start sizes. After the jobs run again, `limitcast jobs lean --check` compares them.');
+  return lines.join('\n');
+}
+
+/**
+ * Latest start size of every headless job, for `jobs lean` to save.
+ * @param {ReturnType<typeof attribute>} r
+ * @returns {Record<string, {tokens:number, at:number}>}
+ */
+export function leanBaseline(r) {
+  /** @type {Record<string, {tokens:number, at:number}>} */
+  const out = {};
+  for (const [name, job] of groupStarts(r.starts)) {
+    const latest = [...job.starts].sort((a, b) => a.t - b.t).at(-1);
+    if (latest) out[name] = { tokens: latest.tokens, at: latest.t };
+  }
+  return out;
 }
 
 /**

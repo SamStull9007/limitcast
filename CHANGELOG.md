@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- A Read of a file that already fits the line and token cap is allowed, even when earlier Read results were large. A missing or oversized file is still held.
+- HubSpot search and query tools (`query_crm_data`, and tool names that start with `search_`) are held when they set no page limit, and a limit above 100 is lowered to 100. On Codex that oversized limit is held instead of rewritten. Every other MCP tool is left untouched.
+- Codex `view_image` is held before it runs when recent results are large. Attach a smaller image. `install --alerts` adds that one matcher.
+- A user message of about 30k tokens or more is held once. Send it again to go ahead. Messages that start with `<`, and `/compact` or `/clear`, are left alone.
+- A cold Claude resume is held a second time when the same context is still being re-sent. The third send goes through. A new model call starts the count over.
+- On Grok, the next message is held once when this session or the current 5-hour window is past `budget grok`. Send it again to go ahead. `install --guard` adds that prompt check.
+- `limitcast budget run <tokens>` holds the next tool call once a Claude Code subagent's own transcript passes that many new tokens. It is off until set. `off` clears it. `install --guard` adds the `run-budget` hook; Read and Grep are also checked by `tool-limit`.
+- `limitcast jobs lean` prints a hooks-off launch line for the heaviest headless jobs and saves their start sizes. `jobs lean --check` compares the next start with that baseline. It does not edit the scheduled jobs.
+
 ## 0.22.1 — 2026-12-09
 
 - `limitcast grok-usage` reads a Cursor login in `~/.grok/auth.json` (`cursor::session`) and asks Cursor for the included weekly percent. grok.com does not accept that login. An xAI login still asks grok.com. The login is sent only to that one host, never stored or logged.

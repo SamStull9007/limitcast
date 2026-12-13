@@ -192,8 +192,9 @@ test('install wraps the status line, adds the guard once, keeps other hooks; uni
   assert.equal(cfg.model, 'opus');
   assert.equal(cfg.statusLine.padding, 1);
   assert.equal(cfg.statusLine.command, `${self} statusline -- sh -c 'bash ~/my status.sh | cut -c1-80'`);
-  assert.equal(cfg.hooks.PreToolUse.length, 2);
+  assert.equal(cfg.hooks.PreToolUse.length, 3);
   assert.deepEqual(cfg.hooks.PreToolUse[0], other);
+  assert.ok(cfg.hooks.PreToolUse.some((h) => h.hooks[0].command.endsWith(' run-budget')));
   assert.ok(readdirSync(dir).some((f) => f.includes('limitcast-backup')));
 
   uninstall({ path });

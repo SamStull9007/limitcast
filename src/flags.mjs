@@ -4,6 +4,7 @@
 export const KNOWN_FLAGS = [
   '--alerts',
   '--apply',
+  '--check',
   '--codex',
   '--copilot',
   '--csv',

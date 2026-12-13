@@ -236,6 +236,87 @@ export function grokSpend(now, root = grokRoot()) {
   return out;
 }
 
+/**
+ * API-equivalent dollars already recorded for the session this hook is in. Null when the ledger cannot be read.
+ * @param {any} hook
+ * @param {string} [root]
+ * @returns {number|null}
+ */
+export function grokSessionUsd(hook, root = grokRoot()) {
+  /** @type {string[]} */
+  const dirs = [];
+  const transcript = hook?.transcriptPath ?? hook?.transcript_path;
+  if (typeof transcript === 'string') dirs.push(dirname(transcript));
+  const id = hook?.sessionId ?? hook?.session_id;
+  if (typeof id === 'string' && existsSync(root)) {
+    try {
+      for (const proj of readdirSync(root, { withFileTypes: true })) {
+        if (proj.isDirectory()) dirs.push(join(root, proj.name, id));
+      }
+    } catch {
+      /* an unreadable sessions root */
+    }
+  }
+  for (const dir of dirs) {
+    try {
+      const ledger = JSON.parse(readFileSync(join(dir, 'usage.json'), 'utf8'));
+      const turns = Array.isArray(ledger?.turns) ? ledger.turns : [];
+      let usd = 0;
+      let any = false;
+      for (const turn of turns) {
+        const ticks = Number(turn?.costUsdTicks);
+        if (!Number.isFinite(ticks)) continue;
+        any = true;
+        usd += ticks / TICKS;
+      }
+      if (any) return usd;
+    } catch {
+      /* the next candidate directory */
+    }
+  }
+  return null;
+}
+
+const grokHoldFile = () => join(stateDir(), 'grok-prompt.json');
+
+/**
+ * Hold the next Grok message once when this session or the current 5-hour window is past the dollar cap.
+ * The resend goes through. Null when there is no cap or the spend is still under it.
+ * @param {any} hook
+ * @param {number} now
+ * @param {string} [root]
+ */
+export function grokPromptHold(hook, now, root = grokRoot()) {
+  const cap = getGrokBudget()?.['5h'];
+  if (!(typeof cap === 'number' && cap > 0)) return null;
+  const windowUsd = grokSpend(now, root)?.['5h'] ?? 0;
+  const sessionUsd = grokSessionUsd(hook, root) ?? 0;
+  const usd = Math.max(windowUsd, sessionUsd);
+  if (usd < cap) return null;
+  const sid = String(hook?.sessionId ?? hook?.session_id ?? 'session');
+  /** @type {Record<string, number>} */
+  let seen = {};
+  try {
+    seen = JSON.parse(readFileSync(grokHoldFile(), 'utf8'));
+  } catch {
+    /* first hold */
+  }
+  if (seen[sid]) return null;
+  const keep = Object.entries(seen)
+    .filter(([k]) => k !== sid)
+    .slice(-49);
+  mkdirSync(stateDir(), { recursive: true });
+  writeFileSync(grokHoldFile(), JSON.stringify(Object.fromEntries([...keep, [sid, now]])));
+  return {
+    hold: true,
+    usd,
+    cap,
+    message:
+      `limitcast: Grok is at $${usd.toFixed(2)} against your $${cap} 5-hour cap. Start a fresh session so the transcript stops being re-sent. ` +
+      'Send this message again to go ahead anyway.',
+  };
+}
+
 // Grok weekly %, opt-in (`limitcast grok-usage on`). Grok keeps no % on disk, so limitcast asks with the login already
 // in auth.json. A Cursor login (`cursor::session`, issuer cursor.com) is sent only to api2.cursor.sh. An xAI login is
 // sent only to grok.com (the call TokScale makes; checked 2026-10-27, not documented by xAI). Checked against a live
@@ -658,6 +739,7 @@ export function installGrok(options, files) {
     const hooks = {};
     if (wantGuard) {
       hooks.PreToolUse = [{ matcher: 'spawn_subagent', hooks: [{ type: 'command', command: `${self} guard`, timeout: 10 }] }];
+      hooks.UserPromptSubmit = [{ hooks: [{ type: 'command', command: `${self} prompt-check --src grok`, timeout: 10 }] }];
       // A subagent's stop clears the duplicate-spawn hold (the payload carries `subagentType`, not `agent_type`).
       hooks.SubagentStop = [{ hooks: [{ type: 'command', command: `${self} subagent-receipt`, timeout: 15 }] }];
     }
@@ -733,7 +815,7 @@ function grokHookSettings(text) {
             !h ||
             typeof h.command !== 'string' ||
             !h.command.includes(MARK) ||
-            !/\b(?:guard|subagent-receipt|tool-check|tool-limit|drift --hook)\b/.test(h.command),
+            !/\b(?:guard|subagent-receipt|tool-check|tool-limit|drift --hook|prompt-check)\b/.test(h.command),
         )
       )
         throw new Error('preserve Grok hook file with commands not owned by Limitcast');
