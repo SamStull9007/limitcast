@@ -2,7 +2,7 @@
 // @ts-check
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   APPLY_BLOCKED,
@@ -37,7 +37,16 @@ import {
   stillColdMessage,
   warningStep,
 } from '../src/cold.mjs';
-import { emptyOverview, extraUsagePath, overviewHtml, overviewModel, parseExtraUsage, stripStart, topClaudeProject } from '../src/dashboard.mjs';
+import {
+  emptyOverview,
+  extraUsagePath,
+  menuDocument,
+  overviewHtml,
+  overviewModel,
+  parseExtraUsage,
+  stripStart,
+  topClaudeProject,
+} from '../src/dashboard.mjs';
 import { unknownFlag } from '../src/flags.mjs';
 import { forecastAll, oneClaudeAccount, resetTarget } from '../src/forecast.mjs';
 import { formatChecks } from '../src/formats.mjs';
@@ -1345,35 +1354,35 @@ if (cmd === '_optimize-hook') {
     } catch {
       extra = null;
     }
+    const windowOpt = {
+      rows,
+      grokCap,
+      grokNote,
+      binding: bindingLine(rows, getGrokBudget(), clock),
+      hits: periodStats.hits,
+      sources,
+      project: topClaudeProject(usage.filter((u) => u.t >= since)),
+      guard: {
+        hit: periodStats.outcomes.filter((o) => o.outcome === 'hit').length,
+        under: periodStats.outcomes.filter((o) => o.outcome === 'under').length,
+        open: periodStats.outcomes.filter((o) => o.outcome === 'open').length,
+      },
+      extra,
+    };
+    let model = null;
     let overview;
     try {
-      overview = overviewHtml(
-        overviewModel({
-          now,
-          days: days(),
-          value,
-          totals,
-          start,
-          insight,
-          stripBlocks: loadBlocks(stripStart(now)),
-          hasReadings: Boolean(totals.since) || samples.length > 0,
-        }),
-        {
-          rows,
-          grokCap,
-          grokNote,
-          binding: bindingLine(rows, getGrokBudget(), clock),
-          hits: periodStats.hits,
-          sources,
-          project: topClaudeProject(usage.filter((u) => u.t >= since)),
-          guard: {
-            hit: periodStats.outcomes.filter((o) => o.outcome === 'hit').length,
-            under: periodStats.outcomes.filter((o) => o.outcome === 'under').length,
-            open: periodStats.outcomes.filter((o) => o.outcome === 'open').length,
-          },
-          extra,
-        },
-      );
+      model = overviewModel({
+        now,
+        days: days(),
+        value,
+        totals,
+        start,
+        insight,
+        stripBlocks: loadBlocks(stripStart(now)),
+        hasReadings: Boolean(totals.since) || samples.length > 0,
+      });
+      overview = overviewHtml(model, windowOpt);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'unreadable readings';
       console.error(`Overview unavailable: ${message}`);
@@ -1392,6 +1401,8 @@ if (cmd === '_optimize-hook') {
         try {
           mkdirSync(dirname(out), { recursive: true });
           writeAtomic(out, page);
+          const menu = menuDocument(model, windowOpt, { dashboardHref: basename(out) });
+          if (dashboardPageComplete(menu)) writeAtomic(join(dirname(out), 'menu.html'), menu);
           console.log(`Wrote ${out}`);
         } catch (error) {
           const message = error instanceof Error ? error.message : 'write failed';

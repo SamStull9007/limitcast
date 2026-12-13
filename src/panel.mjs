@@ -21,6 +21,7 @@ struct PanelConfig: Decodable {
   var page: String
   var refresh: [String]
   var env: [String: String]?
+  var dashboard: String?
 }
 
 @MainActor
@@ -114,15 +115,50 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     return false
   }
 
+  func menuFrame() -> NSRect {
+    let vis = screenUnderMouse().visibleFrame
+    let width = min(400, vis.width - 16)
+    let height = min(680, vis.height - 20)
+    var x = vis.maxX - width - 12
+    var y = vis.maxY - height
+    if let button = item.button, let win = button.window {
+      let rect = win.convertToScreen(button.convert(button.bounds, to: nil))
+      x = rect.maxX - width
+      if x < vis.minX + 8 { x = vis.minX + 8 }
+      if x + width > vis.maxX - 8 { x = vis.maxX - width - 8 }
+      y = rect.minY - height - 4
+      if y < vis.minY + 8 { y = vis.maxY - height }
+    }
+    return NSRect(x: x, y: y, width: width, height: height)
+  }
+
+  func dashFrame() -> NSRect {
+    let vis = screenUnderMouse().visibleFrame
+    let width = min(1280, vis.width - 32)
+    let height = min(820, vis.height - 16)
+    return NSRect(x: vis.midX - width / 2, y: vis.maxY - height, width: width, height: height)
+  }
+
+  func setMode(_ expanded: Bool) {
+    guard let window = panel else { return }
+    window.setFrame(expanded ? dashFrame() : menuFrame(), display: true)
+    window.hidesOnDeactivate = expanded ? false : true
+    if expanded {
+      if let outside {
+        NSEvent.removeMonitor(outside)
+        self.outside = nil
+      }
+    } else {
+      armOutside()
+    }
+  }
+
   func present() {
     let config = readConfig()
-    let screen = screenUnderMouse()
-    let vis = screen.visibleFrame
-    let width = min(1440, vis.width - 32)
-    let height = min(820, vis.height - 16)
-    let frame = NSRect(x: vis.midX - width / 2, y: vis.maxY - height, width: width, height: height)
+    let frame = menuFrame()
     let window = ensurePanel(frame)
     window.setFrame(frame, display: true)
+    window.hidesOnDeactivate = true
     window.orderFrontRegardless()
     NSApp.activate(ignoringOtherApps: true)
     if FileManager.default.fileExists(atPath: config.page) {
@@ -183,6 +219,7 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     refreshing = true
     let cmd = config.refresh
     let page = config.page
+    let dashboard = config.dashboard ?? ""
     let extra = config.env ?? [:]
     DispatchQueue.global(qos: .userInitiated).async {
       var started = false
@@ -205,7 +242,9 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
       DispatchQueue.main.async {
         MainActor.assumeIsolated {
           PanelApp.shared.refreshing = false
-          if ok && FileManager.default.fileExists(atPath: page) { PanelApp.shared.load(page) }
+          let current = PanelApp.shared.web?.url?.path ?? ""
+          let target = (!dashboard.isEmpty && current == dashboard) ? dashboard : page
+          if ok && FileManager.default.fileExists(atPath: target) { PanelApp.shared.load(target) }
         }
       }
     }
@@ -263,6 +302,9 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
 
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     failed = false
+    let dash = readConfig().dashboard ?? ""
+    let path = webView.url?.path ?? ""
+    setMode(!dash.isEmpty && path == dash)
   }
 
   func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -288,10 +330,11 @@ MainActor.assumeIsolated {
  * @param {string} page
  * @param {string[]} refresh
  * @param {Record<string, string>} [env]
+ * @param {string} [dashboard]
  */
-export function writePanelConfig(page, refresh, env = {}) {
+export function writePanelConfig(page, refresh, env = {}, dashboard = '') {
   mkdirSync(stateDir(), { recursive: true });
-  writeAtomic(panelConfigPath(), `${JSON.stringify({ page, refresh, env })}\n`);
+  writeAtomic(panelConfigPath(), `${JSON.stringify({ page, refresh, env, dashboard })}\n`);
 }
 
 const plist = () => `<?xml version="1.0" encoding="UTF-8"?>
@@ -351,15 +394,16 @@ export function startPanel({
     error('The menu bar panel is a macOS app. Open the page with limitcast results --html.');
     return 1;
   }
-  const page = join(stateDir(), 'dashboard.html');
+  const page = join(stateDir(), 'menu.html');
+  const dashboard = join(stateDir(), 'dashboard.html');
   const env = Object.fromEntries(['LIMITCAST_STATE', 'XDG_STATE_HOME'].filter((key) => process.env[key]).map((key) => [key, process.env[key] ?? '']));
-  writePanelConfig(page, [execPath, script, 'results', '--html', '--no-open'], env);
+  writePanelConfig(page, [execPath, script, 'results', '--html', '--no-open'], env, dashboard);
   if (!buildPanelApp()) {
     error('Could not build the menu bar app. Install the Xcode command line tools, which include the Swift compiler.');
     return 1;
   }
   openPanel(launch);
-  log('limitcast is in the menu bar. Click L to show or hide the dashboard. Click outside it to hide it. Nothing is uploaded.');
+  log('limitcast is in the menu bar. Click L for the summary. Open dashboard expands it. Click outside the summary to hide it. Nothing is uploaded.');
   return 0;
 }
 

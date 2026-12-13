@@ -21,6 +21,9 @@ test('the panel source pins the window to the top and stays on this computer', (
   assert.match(src, /didFailProvisionalNavigation/);
   assert.match(src, /terminationStatus == 0/);
   assert.match(src, /refreshing = false/);
+  assert.match(src, /config\.dashboard/);
+  assert.match(src, /min\(400,/);
+  assert.match(src, /min\(1280,/);
   assert.doesNotMatch(src, /https?:/);
 });
 
@@ -53,7 +56,8 @@ test('macOS panel app is a menu bar bundle and does not launch during the test',
     assert.match(plist, /<key>CFBundleIdentifier<\/key><string>dev\.limitcast\.panel<\/string>/);
     assert.match(plist, /<key>LSUIElement<\/key><true\/>/);
     const config = JSON.parse(readFileSync(panelConfigPath(), 'utf8'));
-    assert.match(config.page, /dashboard\.html$/);
+    assert.match(config.page, /menu\.html$/);
+    assert.match(config.dashboard, /dashboard\.html$/);
     assert.deepEqual(config.refresh.slice(1), ['/limitcast.mjs', 'results', '--html', '--no-open']);
     assert.equal(config.env.LIMITCAST_STATE, process.env.LIMITCAST_STATE);
     assert.equal(config.env.XDG_STATE_HOME, undefined);

@@ -8,6 +8,7 @@
 - `limitcast results --html` replaces the page only after the file is complete. A failed refresh leaves the last page in place. A reading that is not a number stays off the page. The menu bar reloads only after that refresh exits cleanly, and a page that will not open says so.
 - The local dashboard shows estimated context not re-sent for this month, the same days last month, and the year to date. A month that was not fully watched is unavailable, not zero. The figure stays an estimate, not a causal savings total.
 - The month comparison names the months and writes a start date as October 24, 2026. Overview groups usage limits, that comparison, the selected range, other readings, each day, and guard actions so each number has a title.
+- The menu bar opens a compact summary. Open dashboard expands it to the full page. Clicking outside hides the summary and leaves the expanded page up.
 
 ## 0.23.0 — 2026-12-12
 

@@ -8,6 +8,7 @@ import {
   emptyOverview,
   extraUsagePath,
   limitsHtml,
+  menuDocument,
   overviewHtml,
   overviewModel,
   parseExtraUsage,
@@ -497,6 +498,18 @@ test('month over month and year to date use estimated context not re-sent', () =
     overviewModel({ now, days: 7, value: watched, totals, start: { first: 40_000, last: 36_000 }, insight, stripBlocks: [], hasReadings: true }),
   );
   assert.match(pane(html, 'overview'), /June is 100 more than the same days in May/);
+  const menu = menuDocument(
+    overviewModel({ now, days: 7, value: watched, totals, start: { first: 40_000, last: 36_000 }, insight, stripBlocks: [], hasReadings: true }),
+    { binding: 'No window is on pace to run out.' },
+  );
+  assert.match(menu, /Open dashboard/);
+  assert.match(menu, /href="dashboard.html"/);
+  assert.match(menu, /id="span-month" checked/);
+  assert.match(menu, /June is 100 more than the same days in May/);
+  assert.match(menu, /<body class="menu">/);
+  assert.doesNotMatch(menu, /<script/i);
+  assert.doesNotMatch(menu, /tokens saved/);
+  assert.doesNotMatch(menu, /http/);
   assert.match(pane(html, 'overview'), /June 1–15/);
   assert.match(pane(html, 'overview'), /May 1–15/);
   assert.match(pane(html, 'overview'), /January 1 – June 15/);

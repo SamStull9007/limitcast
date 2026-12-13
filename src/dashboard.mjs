@@ -1,6 +1,7 @@
 // @ts-check
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { menuPage } from './html.mjs';
 import { fmtBig, valuePeriod } from './value.mjs';
 
 // The top of `limitcast results --html`: figures limitcast can actually support, each one labeled.
@@ -378,6 +379,17 @@ function contextCard(model) {
   return `<article class="card metric" id="context"><header class="card-h"><h2>All sessions</h2><span class="mark">Estimated</span></header><p class="stat">${esc(fmtBig(tokens))}</p><p class="sub">${esc(sub)}</p><p class="fine">Every watched session. Estimated from characters / 4. This is not a causal measurement.</p>${start ? '' : '<p class="fine">Run <code>limitcast trim</code> once to record the controllable starting context.</p>'}</article>`;
 }
 
+/** @param {{month?: {tokens:number, from:number}|null, prior?: {tokens:number, from:number, capped?:boolean}|null}|null|undefined} pace */
+function paceSentence(pace) {
+  if (!pace?.month || !pace.prior) return 'Month-over-month comparison: unavailable until two complete months have been observed.';
+  const delta = pace.month.tokens - pace.prior.tokens;
+  const monthLabel = monthName(pace.month.from);
+  const priorLabel = monthName(pace.prior.from);
+  const against = pace.prior.capped ? priorLabel : `the same days in ${priorLabel}`;
+  if (delta === 0) return `${monthLabel} matches ${against}.`;
+  return `${monthLabel} is ${fmtBig(Math.abs(delta))} ${delta > 0 ? 'more than' : 'fewer than'} ${against}.`;
+}
+
 /** Named month, the same days last month, and the calendar year. @param {ReturnType<typeof overviewModel>} model */
 function paceCard(model) {
   const pace = model?.pace ?? { month: null, prior: null, ytd: null, asOf: null };
@@ -401,15 +413,7 @@ function paceCard(model) {
   let yearRange = 'Needs watching this year';
   if (pace.ytd?.partial) yearRange = `Since ${spokenDate(pace.ytd.from)}`;
   else if (pace.ytd && asOf != null) yearRange = `January 1 – ${monthName(asOf)} ${new Date(asOf).getDate()}`;
-  let change = 'Month-over-month comparison: unavailable until two complete months have been observed.';
-  if (pace.month && pace.prior) {
-    const delta = pace.month.tokens - pace.prior.tokens;
-    const against = pace.prior.capped ? priorLabel : `the same days in ${priorLabel}`;
-    change =
-      delta === 0
-        ? `${monthLabel} matches ${against}.`
-        : `${monthLabel} is ${fmtBig(Math.abs(delta))} ${delta > 0 ? 'more than' : 'fewer than'} ${against}.`;
-  }
+  const change = paceSentence(pace);
   const all = model?.totals?.tokens;
   const allNote = pace.ytd && Number.isFinite(all) && all !== pace.ytd.tokens ? ` All sessions together: ${fmtBig(all)}.` : '';
   const method = `Estimate for Claude only, from characters / 4. This is not a causal measurement. Codex and Grok are not included.${allNote}`;
@@ -731,6 +735,117 @@ function legacyNote(model) {
  * @param {ReturnType<typeof overviewModel>} model
  * @param {{rows?: {src?:string, win?:string, pct?:number, reset?:number, verdict?:string, wall?:number|null, today?:{budget:number, used:number}|null}[], grokCap?:boolean, grokNote?:string, extra?: ReturnType<typeof parseExtraUsage>, binding?:string|null, hits?:{src?:string, win?:string, at?:number, warnedAt?:number|null, unseen?:boolean}[], sources?:{label:string, tokens:number, share:number}[], project?:{name:string, tokens:number, share:number}|null, guard?:{hit?:number, under?:number, open?:number}}} [windows]
  */
+/** Last `n` local days, for the menu-bar chart and its totals. @param {{tokens:number, start:number}[]} strip @param {number} n */
+function recentDays(strip, n) {
+  return strip.slice(-n);
+}
+
+/** @param {{tokens:number, start:number}[]} strip */
+function miniChart(strip) {
+  const days = recentDays(strip, 30);
+  if (days.length < 2) return '';
+  const nums = days.map((d) => finite(d.tokens));
+  const max = Math.max(1, ...nums);
+  const w = 360;
+  const h = 84;
+  const pad = 8;
+  const step = (w - pad * 2) / Math.max(1, nums.length - 1);
+  const yOf = (/** @type {number} */ v) => h - pad - (v / max) * (h - pad * 2);
+  const line = nums.map((v, i) => `${i ? 'L' : 'M'}${(pad + i * step).toFixed(1)},${yOf(v).toFixed(1)}`).join('');
+  const lastX = (pad + (nums.length - 1) * step).toFixed(1);
+  return `<svg class="trend" viewBox="0 0 ${w} ${h}" role="img" aria-label="Last 30 days"><path d="${line} L${lastX},${h - pad} L${pad},${h - pad} Z" fill="#adf26b" opacity="0.2"/><path d="${line}" fill="none" stroke="#adf26b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+}
+
+/** @param {{tokens:number, start:number}[]} strip @param {number} n */
+function spanOf(strip, n) {
+  const days = recentDays(strip, n);
+  if (!days.length) return '';
+  return daySpan(days[0].start, days[days.length - 1].start);
+}
+
+/**
+ * @param {{src?:string, win?:string, pct?:number, verdict?:string}|undefined} row
+ * @param {string} label
+ * @param {boolean} cap
+ * @param {string} missing
+ */
+function menuQuota(row, label, cap, missing) {
+  if (!row || !Number.isFinite(row.pct))
+    return `<div class="q"><span class="qn">${esc(label)}</span><span class="qm">${esc(missing || 'No reading')}</span></div>`;
+  const used = Math.round(Math.max(0, Math.min(100, row.pct)));
+  let note = `${used}%`;
+  if (row.verdict === 'AT_RISK') note = 'At risk';
+  else if (row.verdict === 'HIT') note = 'Limit reached';
+  else if (row.verdict === 'NEAR') note = 'Near limit';
+  else if (row.verdict === 'RESET') note = 'Reset';
+  if (cap && row.verdict !== 'RESET') note = `${note} · budget`;
+  return `<div class="q"><span class="qn">${esc(label)}</span><span class="meter" aria-hidden="true"><i style="width:${used}%"></i></span><span class="qp">${esc(note)}</span></div>`;
+}
+
+/**
+ * The menu-bar dropdown. The full page is a separate file this links to.
+ * @param {ReturnType<typeof overviewModel>|null|undefined} model
+ * @param {{rows?: {src?:string, win?:string, pct?:number, verdict?:string}[], grokCap?:boolean, grokNote?:string, extra?: ReturnType<typeof parseExtraUsage>, binding?:string|null, sources?: {label:string, tokens:number, share:number}[]}} [windows]
+ * @param {{dashboardHref?:string}} [opt]
+ */
+export function menuDocument(model, windows = {}, { dashboardHref = 'dashboard.html' } = {}) {
+  const href = esc(dashboardHref);
+  const open = `<a class="open" href="${href}">Open dashboard</a>`;
+  if (!model?.hasReadings)
+    return menuPage(
+      `<div class="menu-scroll"><p class="brand"><span class="logo" aria-hidden="true">L</span>limitcast</p><p class="lead">No readings yet.</p></div>${open}`,
+    );
+  const strip = Array.isArray(model.strip) ? model.strip : [];
+  const pace = model.pace ?? { month: null, prior: null, ytd: null, asOf: null };
+  const asOf = Number.isFinite(pace.asOf) ? pace.asOf : null;
+  const today = strip.at(-1);
+  const todayValue = today ? fmtBig(finite(today.tokens)) : 'unavailable';
+  const todayWhen = today ? labelDate(today.label) : '';
+  const weekSum = recentDays(strip, 7).reduce((a, d) => a + finite(d.tokens), 0);
+  const monthValue = pace.month ? fmtBig(pace.month.tokens) : 'unavailable';
+  const monthWhen = !pace.month
+    ? 'Needs a full month of watching'
+    : pace.month.partial
+      ? `Since ${spokenDate(pace.month.from)}`
+      : asOf == null
+        ? ''
+        : daySpan(pace.month.from, asOf);
+  const yearValue = pace.ytd ? fmtBig(pace.ytd.tokens) : 'unavailable';
+  const yearWhen = !pace.ytd
+    ? 'Needs watching this year'
+    : pace.ytd.partial
+      ? `Since ${spokenDate(pace.ytd.from)}`
+      : asOf == null
+        ? ''
+        : `January 1 – ${monthName(asOf)} ${new Date(asOf).getDate()}`;
+  const hero = (kicker, value, when, note = '') =>
+    `<p class="kicker">${esc(kicker)}</p><p class="hero">${esc(value)}</p>${when ? `<p class="when">${esc(when)}</p>` : ''}${note ? `<p class="delta">${esc(note)}</p>` : ''}`;
+  const rows = Array.isArray(windows.rows) ? windows.rows : [];
+  const hot = rows.some((r) => r && (r.verdict === 'AT_RISK' || r.verdict === 'HIT' || r.verdict === 'NEAR'));
+  const quotas = LIMIT_ROWS.map(([src, win, label]) => {
+    const row = rows.find((r) => r?.src === src && r?.win === win);
+    const missing = src === 'grok' && win === '7d' ? windows.grokNote || '' : '';
+    return menuQuota(row, label.replace(' · ', ' '), src === 'grok' && Boolean(windows.grokCap), missing);
+  }).join('');
+  const extra = windows.extra;
+  const extraLine =
+    extra && extra.limit > 0
+      ? `<div class="q"><span class="qn">Claude extra</span><span class="meter" aria-hidden="true"><i style="width:${Math.max(0, Math.min(100, Math.round((100 * extra.used) / extra.limit)))}%"></i></span><span class="qp">${esc(`${Math.round((100 * extra.used) / extra.limit)}%`)}</span></div>`
+      : '<div class="q"><span class="qn">Claude extra</span><span class="qm">No reading</span></div>';
+  const sources = (Array.isArray(windows.sources) ? windows.sources : []).filter((s) => s && finite(s.tokens) > 0).slice(0, 4);
+  const max = Math.max(0, ...sources.map((s) => finite(s.tokens)));
+  const bars = sources
+    .map((s) => {
+      const width = max > 0 ? Math.max(2, Math.round((100 * finite(s.tokens)) / max)) : 0;
+      return `<div class="src"><span>${esc(s.label)}</span><span class="meter" aria-hidden="true"><i style="width:${width}%"></i></span><span>${esc(fmtBig(finite(s.tokens)))}</span></div>`;
+    })
+    .join('');
+  const activity = bars ? `<h2>New tokens</h2>${bars}<p class="fine">Counted from local transcripts. Cached reads are left out.</p>` : '';
+  return menuPage(
+    `<div class="menu-scroll"><p class="brand"><span class="logo" aria-hidden="true">L</span>limitcast</p><p class="lead">Claude context that later calls did not send again.</p><p class="banner${hot ? ' hot' : ''}">${esc(windows.binding || 'No window is on pace to run out.')}</p><input class="pick" type="radio" name="span" id="span-today"><input class="pick" type="radio" name="span" id="span-week"><input class="pick" type="radio" name="span" id="span-month" checked><input class="pick" type="radio" name="span" id="span-year"><div class="picks"><label for="span-today">Today</label><label for="span-week">7 days</label><label for="span-month">Month</label><label for="span-year">Year</label></div><section class="span today">${hero('Today', todayValue, todayWhen)}</section><section class="span week">${hero('Last 7 days', fmtBig(weekSum), spanOf(strip, 7))}</section><section class="span month">${hero(pace.month ? monthName(pace.month.from) : 'This month', monthValue, monthWhen, paceSentence(pace))}</section><section class="span year">${hero(pace.ytd ? String(new Date(pace.ytd.from).getFullYear()) : asOf == null ? 'This year' : String(new Date(asOf).getFullYear()), yearValue, yearWhen)}</section>${miniChart(strip)}<p class="fine">Estimate for Claude only, from characters / 4. This is not a causal measurement.</p><h2>Limits</h2>${quotas}${extraLine}${activity}</div>${open}`,
+  );
+}
+
 export function overviewHtml(model, windows = {}) {
   const empty = '<p class="empty">No readings yet. Install the status line and run <code>limitcast doctor</code>.</p>';
   if (!model?.hasReadings) {
@@ -765,7 +880,7 @@ export function overviewHtml(model, windows = {}) {
   const use = useCard(view, opt.sources, opt.project);
   const copy = (/** @type {string} */ html) => html.replace(/ id="[^"]+"/g, '');
   const head = (/** @type {string} */ title, /** @type {string} */ extra = '') =>
-    `<header class="top"><div class="top-title"><h1>${esc(title)}</h1><p class="when">${esc(today)}</p></div><div class="top-side"><span class="rangebar"><span class="pill">${esc(windowLabel)}</span>${range}</span>${extra}</div></header>`;
+    `<header class="top"><div class="top-title"><h1>${esc(title)}</h1><p class="when">${esc(today)}</p></div><div class="top-side"><a class="to-menu" href="menu.html">Menu</a><span class="rangebar"><span class="pill">${esc(windowLabel)}</span>${range}</span>${extra}</div></header>`;
   const weekTitle = view.days === 1 ? 'Last day' : `Last ${windowLabel}`;
   const monthLead = 'Claude starting context that later calls in the same session did not send again.';
   const weekLead = 'Separate from the month and the year above.';
