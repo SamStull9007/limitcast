@@ -353,8 +353,8 @@ test('extra usage is spend against the local cap, and a bad cache stays unavaila
   assert.match(limitsHtml([], { extra: old }), /\$0\.00 used \/ \$500\.00 left · spending cap · checked .+ · stale/);
   assert.match(limitsHtml([], {}), /Extra usage unavailable/);
   assert.equal(extraUsagePath({ LIMITCAST_EXTRA_USAGE: '/tmp/x' }), '/tmp/x');
-  assert.equal(extraUsagePath({ XDG_CACHE_HOME: '/tmp/cache', HOME: '/tmp/home' }), '/tmp/cache/tokscale/claude-extra-usage');
-  assert.equal(extraUsagePath({ HOME: '/tmp/home' }), '/tmp/home/.cache/tokscale/claude-extra-usage');
+  assert.equal(extraUsagePath({ XDG_CACHE_HOME: '/tmp/cache', HOME: '/tmp/home' }), join('/tmp/cache', 'tokscale', 'claude-extra-usage'));
+  assert.equal(extraUsagePath({ HOME: '/tmp/home' }), join('/tmp/home', '.cache', 'tokscale', 'claude-extra-usage'));
   const page = render();
   assert.match(page, /class="tag">Used</);
   assert.match(page, /class="tag tag-est">Estimated</);
