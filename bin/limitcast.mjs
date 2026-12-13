@@ -206,7 +206,7 @@ const HELP = `limitcast ${VERSION}: stretch your Claude Code, Codex and Grok pla
   limitcast after-reset [--src claude|codex|grok] [--window 5h|7d] [--detach] -- <command>
                                              run a heavy job once the window has reset
   limitcast results --html [--out FILE]      results, current windows and the burn report as one page
-  limitcast panel                            macOS menu bar: that page, at the top of the screen
+  limitcast panel                            macOS menu bar: a compact summary; Open dashboard expands it
   limitcast report [--days N] [--out FILE]   tokens by tool, day, project, model and session
   limitcast report --json|--csv [--days N]   the same as rows for scripts and spreadsheets (--out FILE to save)
   limitcast report --why [--days N] [--src claude|codex|grok]
