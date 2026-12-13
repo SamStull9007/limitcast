@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.23.0 — 2026-12-12
 
 - A Read of a file that already fits the line and token cap is allowed, even when earlier Read results were large. A missing or oversized file is still held.
 - HubSpot search and query tools (`query_crm_data`, and tool names that start with `search_`) are held when they set no page limit, and a limit above 100 is lowered to 100. On Codex that oversized limit is held instead of rewritten. Every other MCP tool is left untouched.
