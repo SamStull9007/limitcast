@@ -3,7 +3,16 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { bindHtml, limitsHtml, overviewHtml, overviewModel, stripStart, topClaudeProject } from '../src/dashboard.mjs';
+import {
+  bindHtml,
+  extraUsagePath,
+  limitsHtml,
+  overviewHtml,
+  overviewModel,
+  parseExtraUsage,
+  stripStart,
+  topClaudeProject,
+} from '../src/dashboard.mjs';
 import { htmlPage } from '../src/html.mjs';
 import { whySlices } from '../src/where.mjs';
 
@@ -81,6 +90,14 @@ function render(extra = {}) {
   );
 }
 
+/** One sidebar pane, so duplicated cards are counted where they are shown. */
+function pane(html, name) {
+  const start = html.indexOf(`class="pane pane-${name}"`);
+  assert.notEqual(start, -1);
+  const next = html.indexOf('<section class="pane ', start + 10);
+  return next === -1 ? html.slice(start) : html.slice(start, next);
+}
+
 test('strip starts on the Monday 25 weeks before this week', () => {
   const start = stripStart(now);
   assert.equal(new Date(start).getDay(), 1);
@@ -89,9 +106,14 @@ test('strip starts on the Monday 25 weeks before this week', () => {
 
 test('overview labels the five figures and keeps the legacy sessions out of the strip', () => {
   const html = render();
+  const marks = ['Estimated', 'Measured', 'Measured', 'Counted only', 'Measured'];
+  assert.deepEqual(
+    [...pane(html, 'overview').matchAll(/class="mark">([^<]+)</g)].map((m) => m[1]),
+    marks,
+  );
   assert.deepEqual(
     [...html.matchAll(/class="mark">([^<]+)</g)].map((m) => m[1]),
-    ['Estimated', 'Measured', 'Measured', 'Counted only', 'Measured'],
+    [...marks, ...marks],
   );
   assert.match(html, /This is not a causal measurement/);
   assert.match(html, /Holds and warnings are not measured saved tokens or proven prevented interruptions/);
@@ -159,7 +181,8 @@ test('one day with a call draws one bar and an empty neighbor draws none', () =>
     },
     stripBlocks: [],
   });
-  assert.equal((html.match(/ bar"/g) || []).length, 1);
+  assert.equal((pane(html, 'overview').match(/ bar"/g) || []).length, 1);
+  assert.equal((pane(html, 'context').match(/ bar"/g) || []).length, 1);
   const d = new Date(2026, 5, 14);
   const yesterday = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   assert.match(html, new RegExp(`<td>${yesterday}</td><td class="num">0</td>`));
@@ -290,7 +313,9 @@ test('the first screen names the binding window, the forecast lead, and where ne
   assert.match(html, /You'll hit Claude 7d first/);
   assert.match(html, /Claude 5h hit/);
   assert.match(html, /warned 60 min ahead/);
-  assert.match(html, /Where new tokens went/);
+  assert.match(html, /New tokens used/);
+  assert.match(pane(html, 'use'), /Counted from local transcripts/);
+  assert.doesNotMatch(pane(html, 'use'), /Estimated/);
   assert.match(html, /Subagents/);
   assert.match(html, /Projects\/demo51-mcp/);
   assert.doesNotMatch(html, /\/work\/clients/);
@@ -299,6 +324,43 @@ test('the first screen names the binding window, the forecast lead, and where ne
   assert.match(html, /Holds and warnings are not measured saved tokens/);
   assert.match(html, /from 2026-/);
   assert.doesNotMatch(html, /tokens saved/);
+});
+
+test('extra usage is spend against the local cap, and a bad cache stays unavailable', () => {
+  assert.equal(parseExtraUsage('nope', now), null);
+  const zeroCap = parseExtraUsage('TIMESTAMP=1\nCOST_USED=1\nCOST_LIMIT=0\nCOST_CURRENCY=EUR', now);
+  assert.ok(zeroCap);
+  assert.match(limitsHtml([], { extra: zeroCap }), /Extra usage unavailable/);
+  const at = Math.floor((now - 60_000) / 1000);
+  const fresh = parseExtraUsage(`TIMESTAMP=${at}\nCOST_USED=189.71\nCOST_LIMIT=1500.00\nCOST_CURRENCY=EUR\n`, now);
+  assert.ok(fresh);
+  assert.equal(fresh.stale, false);
+  assert.equal(fresh.used, 189.71);
+  const html = limitsHtml([], { extra: fresh });
+  assert.match(html, /Claude · extra/);
+  assert.match(html, /€189\.71 used \/ €1310\.29 left/);
+  assert.match(html, /13% used/);
+  assert.match(html, /87% left/);
+  assert.match(html, /spending cap/);
+  assert.doesNotMatch(html, /stale/);
+  const old = parseExtraUsage('TIMESTAMP=1\nCOST_USED=0.00\nCOST_LIMIT=500\nCOST_CURRENCY=USD', now);
+  assert.ok(old);
+  assert.equal(old.stale, true);
+  assert.match(limitsHtml([], { extra: old }), /\$0\.00 used \/ \$500\.00 left · spending cap · checked .+ · stale/);
+  assert.match(limitsHtml([], {}), /Extra usage unavailable/);
+  assert.equal(extraUsagePath({ LIMITCAST_EXTRA_USAGE: '/tmp/x' }), '/tmp/x');
+  assert.equal(extraUsagePath({ XDG_CACHE_HOME: '/tmp/cache', HOME: '/tmp/home' }), '/tmp/cache/tokscale/claude-extra-usage');
+  assert.equal(extraUsagePath({ HOME: '/tmp/home' }), '/tmp/home/.cache/tokscale/claude-extra-usage');
+  const page = render();
+  assert.match(page, /class="tag">Used</);
+  assert.match(page, /class="tag tag-est">Estimated</);
+  assert.match(page, /Not re-sent this period/);
+  assert.match(page, /estimated share of one 5-hour window/);
+  assert.match(page, /measured starting size/);
+  assert.match(page, /estimated tokens not re-sent/);
+  assert.equal((page.match(/id="windows"/g) || []).length, 1);
+  assert.equal((page.match(/Claude · extra/g) || []).length, 2);
+  for (const pane of ['overview', 'windows', 'context', 'forecast', 'guard', 'use']) assert.match(page, new RegExp(`pane-${pane}`));
 });
 
 test('a weekly row shows daily pace only when the forecast has one', () => {
@@ -348,15 +410,20 @@ test('the largest Claude project ignores cached reads and other tools', () => {
 test('the page puts the overview above the report inside the app shell', () => {
   const page = htmlPage('# Hi', { title: 'What Limitcast measured', generated: 't', overview: '<p class="ov">top</p>' });
   assert.match(page, /<body class="app">/);
-  assert.match(page, /<a href="#report">Full report<\/a>/);
-  assert.match(page, /\.report:not\(:target\) \{ display: none; \}/);
+  assert.match(page, /<label for="pane-report">Full report<input class="pane-pick" type="radio" name="pane" id="pane-report">/);
+  assert.match(page, /id="pane-overview" checked/);
+  assert.match(page, /#pane-windows:checked/);
+  assert.match(page, /#pane-report:checked/);
+  assert.doesNotMatch(page, /href="#/);
+  assert.doesNotMatch(page, /:target/);
   assert.match(
     page,
-    /<section class="report" id="report" aria-labelledby="report-title"><h2[^>]* id="report-title">Full report<\/h2><div class="report-grid">/,
+    /<section class="pane pane-report report" id="report" aria-labelledby="report-title"><h2[^>]* id="report-title">Full report<\/h2><div class="report-grid">/,
   );
   assert.doesNotMatch(page, /<details\b/);
+  assert.doesNotMatch(page, /<script/i);
   assert.match(page, /body\.app \{[^}]*overflow: hidden/);
-  assert.match(page, /body\.app \.stage \{[^}]*overflow: auto/);
+  assert.match(page, /body\.app \.pane-overview \{[^}]*overflow: auto/);
   assert.doesNotMatch(page, /position: sticky/);
   assert.ok(page.indexOf('<p class="ov">top</p>') < page.indexOf('<h1>Hi</h1>'));
   assert.match(page, /https:\/\/limitcast\.dev/);

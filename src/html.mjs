@@ -204,12 +204,28 @@ body.app .side { width: 168px; flex: none; background: #0b0e10; border-right: 1p
 body.app .brand { display: flex; align-items: center; gap: 8px; color: #adf26b; font-weight: 700; letter-spacing: -0.03em; font-size: 15px; margin: 4px 8px 8px; padding-bottom: 10px; border-bottom: 1px solid #30363d; }
 body.app .logo { width: 22px; height: 22px; border-radius: 6px; background: #adf26b; color: #15200d; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 800; }
 body.app .nav-label { margin: 10px 8px 4px; color: #a8b2bc; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; }
-body.app .side a { display: block; color: #c5ced6; text-decoration: none; border-radius: 0 6px 6px 0; padding: 4px 8px; margin: 0; font-size: 13px; }
-body.app .shell:not(:has(#report:target)) .side a.on,
-body.app .shell:has(#report:target) .side a[href="#report"] { background: transparent; color: #adf26b; box-shadow: inset 2px 0 0 #adf26b; }
-body.app .side a:hover { background: #181c21; color: #edf1f4; }
+body.app .side label { display: block; position: relative; color: #c5ced6; cursor: pointer; border-radius: 0 6px 6px 0; padding: 4px 8px; margin: 0; font-size: 13px; }
+body.app .pane-pick { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+body.app .side label:has(input:checked) { background: transparent; color: #adf26b; box-shadow: inset 2px 0 0 #adf26b; }
+body.app .side label:hover { background: #181c21; color: #edf1f4; }
+body.app .side label:has(input:checked):hover { color: #adf26b; }
+body.app .side label:focus-within { outline: 2px solid #adf26b; outline-offset: 2px; }
 body.app .side-foot { margin-top: auto; color: #a8b2bc; font-size: 12px; line-height: 1.4; padding: 10px; }
-body.app .stage { flex: 1; min-width: 0; min-height: 0; background: #101214; padding: 12px 14px 12px; overflow: auto; }
+body.app .stage { flex: 1; min-width: 0; min-height: 0; background: #101214; padding: 12px 14px 8px; overflow: hidden; display: flex; flex-direction: column; }
+body.app .pane { display: none; min-height: 0; scrollbar-color: #30363d #101214; }
+body.app .pane-overview { display: block; flex: 1; overflow: auto; }
+body.app .shell:has(#pane-windows:checked) .pane-overview,
+body.app .shell:has(#pane-context:checked) .pane-overview,
+body.app .shell:has(#pane-forecast:checked) .pane-overview,
+body.app .shell:has(#pane-guard:checked) .pane-overview,
+body.app .shell:has(#pane-use:checked) .pane-overview,
+body.app .shell:has(#pane-report:checked) .pane-overview { display: none; }
+body.app .shell:has(#pane-windows:checked) .pane-windows,
+body.app .shell:has(#pane-context:checked) .pane-context,
+body.app .shell:has(#pane-forecast:checked) .pane-forecast,
+body.app .shell:has(#pane-guard:checked) .pane-guard,
+body.app .shell:has(#pane-use:checked) .pane-use,
+body.app .shell:has(#pane-report:checked) .pane-report { display: block; flex: 1; overflow: auto; }
 body.app .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
 body.app .top-title { display: flex; align-items: baseline; gap: 10px; }
 body.app .kicker { margin: 0 0 2px; color: #a8b2bc; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
@@ -242,6 +258,7 @@ body.app .src-name, body.app .src-num { font-size: 12px; font-variant-numeric: t
 body.app .src-track { height: 5px; background: #24282e; border-radius: 99px; overflow: hidden; }
 body.app .src-track i { display: block; height: 100%; background: #adf26b; }
 body.app .metric-row { display: grid; grid-template-columns: 1.2fr 0.95fr 0.72fr 0.95fr 0.9fr; gap: 8px; align-items: stretch; }
+body.app .metric-pair { grid-template-columns: 1fr 1fr; }
 body.app .split { display: grid; grid-template-columns: 0.85fr 1.15fr; gap: 8px; margin-top: 8px; }
 body.app .grid.two { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 8px; margin-top: 8px; }
 body.app .card { background: #181c21; border: 1px solid #30363d; border-radius: 10px; padding: 8px 10px 8px; box-shadow: inset 0 1px 0 rgba(237, 241, 244, 0.05); }
@@ -251,6 +268,10 @@ body.app .mark { font-size: 10px; letter-spacing: 0.08em; text-transform: upperc
 body.app .stat { font-size: 26px; font-weight: 640; letter-spacing: -0.04em; line-height: 1; margin: 4px 0 2px; color: #edf1f4; }
 body.app .stat.fit { font-size: 18px; line-height: 1.15; }
 body.app .sub { color: #edf1f4; font-size: 12px; margin: 0 0 4px; }
+body.app .legend { margin: 0 0 8px; color: #c5ced6; font-size: 12px; line-height: 1.45; }
+body.app .tag { display: inline-block; margin-right: 4px; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 650; color: #edf1f4; border: 1px solid #30363d; border-radius: 999px; padding: 1px 6px; }
+body.app .tag-est { color: #adf26b; }
+body.app ::selection { background: #adf26b; color: #15200d; }
 body.app .fine, body.app .legacy { color: #a8b2bc; font-size: 11px; line-height: 1.35; margin: 4px 0 0; }
 body.app .cmp { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 4px 0 2px; padding-top: 4px; border-top: 1px solid #30363d; }
 body.app .cmp span { display: block; color: #a8b2bc; font-size: 10px; }
@@ -280,8 +301,7 @@ body.app .area { width: 100%; height: 128px; display: block; }
 body.app .card table { min-width: 0; font-size: 12px; }
 body.app .card th, body.app .card td { padding: 3px 6px; }
 body.app .card th { font-size: 10px; }
-body.app .report { margin-top: 14px; scroll-margin-top: 12px; background: transparent; border: 0; padding: 0; }
-body.app .report:not(:target) { display: none; }
+body.app .report { margin-top: 0; background: transparent; border: 0; padding: 0; }
 body.app .report .report-head { margin-bottom: 8px; }
 body.app .report-grid { display: grid; gap: 8px; }
 body.app .report-kicker { margin: 10px 0 0; color: #a8b2bc; font-size: 12px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; }
@@ -295,11 +315,12 @@ body.app th { color: #a8b2bc; }
 body.app footer { color: #a8b2bc; margin-top: 12px; }
 body.app strong { color: #adf26b; }
 @media (max-width: 1100px) {
-  body.app { height: auto; overflow: auto; }
-  body.app .shell { display: block; height: auto; overflow: visible; }
-  body.app .side { width: auto; height: auto; overflow: visible; }
-  body.app .stage { overflow: visible; }
-  body.app .metric-row, body.app .split, body.app .grid.two, body.app .quota-h, body.app .quota-row { grid-template-columns: 1fr; }
+  body.app .shell { flex-direction: column; }
+  body.app .side { width: auto; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 2px 0; max-height: 42vh; overflow: auto; border-right: 0; border-bottom: 1px solid #30363d; }
+  body.app .side label { display: inline-block; }
+  body.app .brand { border-bottom: 0; padding-bottom: 0; margin: 0 8px 0 0; }
+  body.app .side-foot { margin-top: 0; padding: 6px 10px; }
+  body.app .metric-row, body.app .metric-pair, body.app .split, body.app .grid.two, body.app .quota-h, body.app .quota-row { grid-template-columns: 1fr; }
   body.app .quota-consumed, body.app .quota-miss { grid-column: auto; }
   body.app .stat { font-size: 24px; }
 }
@@ -308,7 +329,7 @@ body.app strong { color: #adf26b; }
 <body${overview ? ' class="app"' : ''}>
 ${
   overview
-    ? `<div class="shell"><aside class="side"><p class="brand"><span class="logo" aria-hidden="true">L</span>limitcast</p><p class="nav-label">Windows</p><a href="#windows">Limits</a><p class="nav-label">Measured</p><a class="on" href="#overview">Overview</a><a href="#context">Context</a><a href="#forecast">Forecast</a><a href="#guard">Guard</a><a href="#use">New tokens</a><a href="#report">Full report</a><p class="side-foot">On this computer. Nothing is uploaded.</p></aside><div class="stage">${overview}<section class="report" id="report" aria-labelledby="report-title"><h2 class="report-head" id="report-title">Full report</h2>${panelize(mdToHtml(md))}</section><footer>Generated by limitcast on ${esc(generated)} from data on this computer. https://limitcast.dev</footer></div></div>`
+    ? `<div class="shell"><aside class="side"><p class="brand"><span class="logo" aria-hidden="true">L</span>limitcast</p><p class="nav-label">Windows</p><label for="pane-windows">Limits<input class="pane-pick" type="radio" name="pane" id="pane-windows"></label><p class="nav-label">Measured</p><label for="pane-overview">Overview<input class="pane-pick" type="radio" name="pane" id="pane-overview" checked></label><label for="pane-context">Context<input class="pane-pick" type="radio" name="pane" id="pane-context"></label><label for="pane-forecast">Forecast<input class="pane-pick" type="radio" name="pane" id="pane-forecast"></label><label for="pane-guard">Guard<input class="pane-pick" type="radio" name="pane" id="pane-guard"></label><label for="pane-use">New tokens<input class="pane-pick" type="radio" name="pane" id="pane-use"></label><label for="pane-report">Full report<input class="pane-pick" type="radio" name="pane" id="pane-report"></label><p class="side-foot">On this computer. Nothing is uploaded.</p></aside><div class="stage">${overview}<section class="pane pane-report report" id="report" aria-labelledby="report-title"><h2 class="report-head" id="report-title">Full report</h2>${panelize(mdToHtml(md))}</section><footer>Generated by limitcast on ${esc(generated)} from data on this computer. https://limitcast.dev</footer></div></div>`
     : `<main>${mdToHtml(md)}<footer>Generated by limitcast on ${esc(generated)} from data on this computer. https://limitcast.dev</footer></main>`
 }
 </body>

@@ -1,6 +1,6 @@
 # Keep the forecast in view
 
-`limitcast panel` puts the local dashboard at the top of the screen, from an L in the macOS menu bar. Click L to show it, click L again to hide it, or click outside the panel. It reads the same file as `results --html` and makes no network request. That page leads with Claude's 5-hour window and the weekly window for Claude, Codex and Grok: percent used, percent left, reset and pace. A window with no local reading says so.
+`limitcast panel` puts the local dashboard at the top of the screen, from an L in the macOS menu bar. Click L to show it, click L again to hide it, or click outside the panel. It reads the same file as `results --html` and makes no network request. The sidebar stays on screen and switches Overview, Limits, Context, Forecast, Guard, New tokens, and the full report. Limits leads with Claude's 5-hour window, the Claude extra spending cap, and the weekly window for Claude, Codex and Grok: percent used, percent left, reset and pace. A window or extra-usage reading that is missing says so. Used figures and the estimated context not re-sent are labeled apart.
 
 `limitcast status` is a snapshot. These ways keep the one-line forecast on screen, without anything leaving your machine.
 

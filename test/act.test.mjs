@@ -137,7 +137,14 @@ test('model guard: a tight window runs new Claude subagents on Sonnet', async ()
 
 test('CLI: free features and the status line hint when wrapping a status line', () => {
   const state = tmp('lc-act-');
-  const env = { ...process.env, LIMITCAST_STATE: state, CODEX_HOME: join(state, 'nocodex'), GROK_HOME: join(state, 'nogrok') };
+  const env = {
+    ...process.env,
+    LIMITCAST_STATE: state,
+    XDG_CACHE_HOME: join(state, 'cache'),
+    LIMITCAST_EXTRA_USAGE: join(state, 'no-extra'),
+    CODEX_HOME: join(state, 'nocodex'),
+    GROK_HOME: join(state, 'nogrok'),
+  };
   const bin = fileURLToPath(new URL('../bin/limitcast.mjs', import.meta.url));
   assert.match(execFileSync('node', [bin, 'notify', 'off'], { env }).toString(), /Notifications are off/);
   assert.match(execFileSync('node', [bin, 'results', '--html', '--no-open', '--out', join(state, 'dashboard.html')], { env }).toString(), /Wrote/);

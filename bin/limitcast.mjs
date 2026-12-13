@@ -37,7 +37,7 @@ import {
   stillColdMessage,
   warningStep,
 } from '../src/cold.mjs';
-import { overviewHtml, overviewModel, stripStart, topClaudeProject } from '../src/dashboard.mjs';
+import { extraUsagePath, overviewHtml, overviewModel, parseExtraUsage, stripStart, topClaudeProject } from '../src/dashboard.mjs';
 import { unknownFlag } from '../src/flags.mjs';
 import { forecastAll, oneClaudeAccount, resetTarget } from '../src/forecast.mjs';
 import { formatChecks } from '../src/formats.mjs';
@@ -1339,6 +1339,12 @@ if (cmd === '_optimize-hook') {
     } catch {
       sources = [];
     }
+    let extra = null;
+    try {
+      extra = parseExtraUsage(readFileSync(extraUsagePath(), 'utf8'), now);
+    } catch {
+      extra = null;
+    }
     const overview = overviewHtml(
       overviewModel({
         now,
@@ -1363,6 +1369,7 @@ if (cmd === '_optimize-hook') {
           under: periodStats.outcomes.filter((o) => o.outcome === 'under').length,
           open: periodStats.outcomes.filter((o) => o.outcome === 'open').length,
         },
+        extra,
       },
     );
     writeFileSync(out, htmlPage(md, { title: 'What Limitcast measured', generated: new Date(now).toLocaleString(), overview }));
