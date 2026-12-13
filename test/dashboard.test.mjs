@@ -108,8 +108,8 @@ test('strip starts on the Monday 25 weeks before this week', () => {
 
 test('overview labels the five figures and keeps the legacy sessions out of the strip', () => {
   const html = render();
-  const marks = ['Estimated', 'Measured', 'Measured', 'Estimated', 'Counted only', 'Measured'];
-  const later = ['Estimated', 'Estimated', 'Measured', 'Measured', 'Counted only', 'Measured'];
+  const marks = ['Estimated', 'Estimated', 'Measured', 'Estimated', 'Measured', 'Counted only', 'Measured'];
+  const later = ['Estimated', 'Estimated', 'Estimated', 'Measured', 'Counted only', 'Measured'];
   assert.deepEqual(
     [...pane(html, 'overview').matchAll(/class="mark">([^<]+)</g)].map((m) => m[1]),
     marks,
@@ -323,9 +323,9 @@ test('the first screen names the binding window, the forecast lead, and where ne
   assert.match(html, /Projects\/demo51-mcp/);
   assert.doesNotMatch(html, /\/work\/clients/);
   assert.match(html, /Afterwards: 1 reached 100%, 1 reset below 100%/);
-  assert.match(html, /Forecast holds 1/);
+  assert.match(html, /Held because a limit was close 1/);
   assert.match(html, /Holds and warnings are not measured saved tokens/);
-  assert.match(html, /from 2026-/);
+  assert.match(html, /Since June 8, 2026/);
   assert.doesNotMatch(html, /tokens saved/);
 });
 
@@ -357,10 +357,10 @@ test('extra usage is spend against the local cap, and a bad cache stays unavaila
   const page = render();
   assert.match(page, /class="tag">Used</);
   assert.match(page, /class="tag tag-est">Estimated</);
-  assert.match(page, /Not re-sent this period/);
-  assert.match(page, /estimated share of one 5-hour window/);
+  assert.match(page, /Last 7 days/);
+  assert.match(page, /Estimated share of one 5-hour window/);
   assert.match(page, /measured starting size/);
-  assert.match(page, /estimated tokens not re-sent/);
+  assert.match(page, /Claude context not sent again/);
   assert.equal((page.match(/id="windows"/g) || []).length, 1);
   assert.equal((page.match(/Claude · extra/g) || []).length, 2);
   for (const pane of ['overview', 'windows', 'context', 'forecast', 'guard', 'use']) assert.match(page, new RegExp(`pane-${pane}`));
@@ -496,8 +496,11 @@ test('month over month and year to date use estimated context not re-sent', () =
   const html = overviewHtml(
     overviewModel({ now, days: 7, value: watched, totals, start: { first: 40_000, last: 36_000 }, insight, stripBlocks: [], hasReadings: true }),
   );
-  assert.match(pane(html, 'overview'), /This month is 100 more than the same days last month/);
-  assert.match(pane(html, 'overview'), /Year to date/);
+  assert.match(pane(html, 'overview'), /June is 100 more than the same days in May/);
+  assert.match(pane(html, 'overview'), /June 1–15/);
+  assert.match(pane(html, 'overview'), /May 1–15/);
+  assert.match(pane(html, 'overview'), /January 1 – June 15/);
+  assert.doesNotMatch(pane(html, 'overview'), /since 2026-/);
   assert.equal((html.match(/id="pace"/g) || []).length, 1);
   assert.doesNotMatch(html, /tokens saved/);
   assert.doesNotMatch(html, /you saved/);
@@ -506,6 +509,20 @@ test('month over month and year to date use estimated context not re-sent', () =
   assert.equal(late.month.partial, true);
   assert.equal(late.prior, null);
   assert.equal(late.ytd.tokens, 100);
+  const lateHtml = overviewHtml(
+    overviewModel({
+      now,
+      days: 7,
+      value: { ...watched, contextSince: at(5, 10, 0) },
+      totals,
+      start: { first: 40_000, last: 36_000 },
+      insight,
+      stripBlocks: [],
+      hasReadings: true,
+    }),
+  );
+  assert.match(pane(lateHtml, 'overview'), /Since June 10, 2026/);
+  assert.doesNotMatch(pane(lateHtml, 'overview'), /since 2026-06-10/);
   assert.equal(savingsPace({ sessions: {} }, now).month, null);
   assert.equal(savingsPace({ contextSince: now + 1000, sessions: {} }, now).ytd, null);
   const march = new Date(2026, 2, 31, 15).getTime();

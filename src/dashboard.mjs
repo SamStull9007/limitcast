@@ -26,6 +26,34 @@ function localISO(ms) {
   return `${d.getFullYear()}-${m}-${day}`;
 }
 
+/** @param {number} ms */
+function spokenDate(ms) {
+  return new Date(ms).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+}
+
+/** @param {number} ms */
+function monthName(ms) {
+  return new Date(ms).toLocaleDateString('en-US', { month: 'long' });
+}
+
+/** Inclusive days inside one month, such as "June 1–15". @param {number} from @param {number} until */
+function daySpan(from, until) {
+  const a = new Date(from);
+  const b = new Date(until);
+  if (a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth()) {
+    if (a.getDate() === b.getDate()) return `${monthName(from)} ${a.getDate()}`;
+    return `${monthName(from)} ${a.getDate()}–${b.getDate()}`;
+  }
+  return `${spokenDate(from)} – ${spokenDate(until)}`;
+}
+
+/** An ISO day from the hidden table, shown as "June 15, 2026" when it matches. @param {string} label */
+function labelDate(label) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(label);
+  if (!m) return label;
+  return spokenDate(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime());
+}
+
 /** Local midnight on the first of the month. @param {number} ms */
 function monthStart(ms) {
   const d = new Date(ms);
@@ -57,7 +85,8 @@ function sameMomentLastMonth(now) {
  * @param {number} now
  */
 export function savingsPace(value, now) {
-  const empty = { month: null, prior: null, ytd: null };
+  const asOf = Number.isFinite(now) ? now : null;
+  const empty = { month: null, prior: null, ytd: null, asOf };
   if (!Number.isFinite(now) || !value || typeof value.sessions !== 'object' || value.sessions == null) return empty;
   const watched = Number.isFinite(value.contextSince) ? value.contextSince : null;
   if (watched == null || watched > now) return empty;
@@ -83,6 +112,7 @@ export function savingsPace(value, now) {
     month: { tokens: month.tokens, from: Math.max(thisStart, watched), partial: watched > thisStart },
     prior: priorOk ? { tokens: prior.tokens, from: priorStart, until: priorUntil, capped: priorUntil === thisStart } : null,
     ytd: { tokens: ytd.tokens, from: Math.max(yearStart(now), watched), partial: watched > yearStart(now) },
+    asOf,
   };
 }
 
@@ -146,12 +176,12 @@ function money(n, currency) {
 
 const KINDS = new Set(['hold', 'budget', 'today', 'switch', 'default', 'cold']);
 const ACTION_ROWS = [
-  ['hold', 'Forecast holds'],
-  ['budget', 'Subagent-budget holds'],
-  ['today', 'Daily-share holds'],
-  ['switch', 'Tight-window model changes'],
-  ['default', 'Per-type model choices'],
-  ['cold', 'Cold-cache holds'],
+  ['hold', 'Held because a limit was close'],
+  ['budget', 'Held a subagent over its budget'],
+  ['today', 'Held a call that would use too much of today'],
+  ['switch', 'Switched to a smaller model near a limit'],
+  ['default', 'Chose a model for the task'],
+  ['cold', 'Held a call that would rebuild a cold cache'],
 ];
 
 /** @param {number} m minutes */
@@ -288,11 +318,11 @@ function heatmap(strip) {
       const ratio = max > 0 ? tokens / max : 0;
       const lv = tokens > 0 ? (ratio > 0.75 ? 4 : ratio > 0.5 ? 3 : ratio > 0.25 ? 2 : 1) : finite(d?.events) > 0 ? 1 : 0;
       const hot = tokens > 0 ? ' bar' : '';
-      return `<i class="sq lv${lv}${hot}" title="${esc(`${d?.label ?? ''}: estimated ${fmtBig(tokens)}`)}"></i>`;
+      return `<i class="sq lv${lv}${hot}" title="${esc(`${labelDate(d?.label ?? '')}: ${fmtBig(tokens)}`)}"></i>`;
     })
     .join('');
   const active = strip.filter((d) => finite(d?.tokens) > 0 || finite(d?.events) > 0).length;
-  return `<div class="heat"><div class="heat-top"><h2>Daily activity</h2><p class="heat-count"><strong>${active}</strong> active days</p></div><div class="heat-scroll"><div class="heat-plot"><div class="heat-months">${months.join('')}</div><div class="heat-body"><div class="dows" aria-hidden="true"><span>Mon</span><span></span><span>Wed</span><span></span><span>Fri</span><span></span><span></span></div><div class="cells" role="img" aria-label="Estimated context tokens not re-sent, one square per local day">${cells}</div></div></div></div></div>`;
+  return `<div class="heat"><div class="heat-top"><div><h2>Calendar</h2><p class="fine">Each square is one day. Brighter means more Claude context was not sent again.</p></div><p class="heat-count"><strong>${active}</strong> active days</p></div><div class="heat-scroll"><div class="heat-plot"><div class="heat-months">${months.join('')}</div><div class="heat-body"><div class="dows" aria-hidden="true"><span>Mon</span><span></span><span>Wed</span><span></span><span>Fri</span><span></span><span></span></div><div class="cells" role="img" aria-label="Claude context not sent again, one square per local day">${cells}</div></div></div></div></div>`;
 }
 
 /** @param {NonNullable<ReturnType<typeof overviewModel>['strip']>} strip */
@@ -318,18 +348,25 @@ function areaChart(strip) {
   const avg = strip.reduce((a, d) => a + d.tokens, 0) / Math.max(1, strip.length);
   const yAvg = yOf(avg).toFixed(1);
   const label = peak > 0 ? `<text x="${w - pad}" y="14" text-anchor="end" fill="#a8b2bc" font-size="11">${esc(fmtBig(peak))}</text>` : '';
-  return `<svg class="area" viewBox="0 0 ${w} ${h}" role="img" aria-label="Daily estimated context tokens not re-sent">${grid}<line x1="${pad}" y1="${yAvg}" x2="${w - pad}" y2="${yAvg}" stroke="#adf26b" stroke-opacity="0.45" stroke-dasharray="3 4"/><path d="${area}" fill="#adf26b" opacity="0.22"/><path d="${line}" fill="none" stroke="#adf26b" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="3.5" fill="#adf26b"/>${label}</svg>`;
+  return `<svg class="area" viewBox="0 0 ${w} ${h}" role="img" aria-label="Claude context not sent again, one point per day">${grid}<line x1="${pad}" y1="${yAvg}" x2="${w - pad}" y2="${yAvg}" stroke="#adf26b" stroke-opacity="0.45" stroke-dasharray="3 4"/><path d="${area}" fill="#adf26b" opacity="0.22"/><path d="${line}" fill="none" stroke="#adf26b" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="3.5" fill="#adf26b"/>${label}</svg>`;
+}
+
+/** @param {string} label @param {string} range @param {number|null} tokens */
+function paceFigure(label, range, tokens) {
+  const missing = tokens == null;
+  const value = missing ? 'unavailable' : fmtBig(tokens);
+  return `<div class="pace-cell"><p class="pace-k">${esc(label)}</p><p class="stat${missing ? ' is-missing' : ''}">${esc(value)}</p><p class="pace-range">${esc(range)}</p></div>`;
 }
 
 /** @param {ReturnType<typeof overviewModel>} model */
 function contextCard(model) {
-  const { totals, start, insight, strip } = model;
+  const { totals, start, insight } = model;
   const tokens = finite(totals?.tokens);
   if (!start && !(tokens > 0))
-    return card('Context not re-sent', 'Estimated', '<p>Run <code>limitcast trim</code> once to record your starting context.</p>', 'context');
+    return card('All sessions', 'Estimated', '<p>Run <code>limitcast trim</code> once to record your starting context.</p>', 'context');
   if (!(tokens > 0)) {
     return card(
-      'Context not re-sent',
+      'All sessions',
       'Estimated',
       '<p>Starting context is no smaller than when limitcast first measured it. Run <code>limitcast trim</code> to see what to cut.</p>',
       'context',
@@ -337,44 +374,62 @@ function contextCard(model) {
   }
   const calls = finite(insight?.context?.calls);
   const sessions = finite(totals?.sessions);
-  const sub = `estimated tokens not re-sent · ${calls} call${calls === 1 ? '' : 's'} · ${sessions} session${sessions === 1 ? '' : 's'}`;
-  const yesterday = strip.length > 1 ? fmtBig(finite(strip[strip.length - 2].tokens)) : '0';
-  const previous = insight?.previousContext;
-  const prev = previous == null || !Number.isFinite(previous) ? 'unavailable' : fmtBig(previous);
-  return `<article class="card metric" id="context"><header class="card-h"><h2>Context not re-sent</h2><span class="mark">Estimated</span></header><p class="stat">${esc(fmtBig(tokens))}</p><p class="sub">${esc(sub)}</p><div class="cmp"><div><span>Yesterday</span><strong>${esc(yesterday)}</strong></div><div><span>Period</span><strong>${esc(fmtBig(finite(insight?.context?.tokens)))}</strong></div><div><span>Prior</span><strong>${esc(prev)}</strong></div></div><p class="fine">Estimated from characters / 4. This is not a causal measurement.</p>${start ? '' : '<p class="fine">Run <code>limitcast trim</code> once to record the controllable starting context.</p>'}</article>`;
+  const sub = `Claude context not sent again · ${calls} call${calls === 1 ? '' : 's'} · ${sessions} session${sessions === 1 ? '' : 's'}`;
+  return `<article class="card metric" id="context"><header class="card-h"><h2>All sessions</h2><span class="mark">Estimated</span></header><p class="stat">${esc(fmtBig(tokens))}</p><p class="sub">${esc(sub)}</p><p class="fine">Every watched session. Estimated from characters / 4. This is not a causal measurement.</p>${start ? '' : '<p class="fine">Run <code>limitcast trim</code> once to record the controllable starting context.</p>'}</article>`;
 }
 
-/** This month, the same point last month, and the year to date. @param {ReturnType<typeof overviewModel>} model */
+/** Named month, the same days last month, and the calendar year. @param {ReturnType<typeof overviewModel>} model */
 function paceCard(model) {
-  const pace = model?.pace ?? { month: null, prior: null, ytd: null };
-  const cell = (/** @type {string} */ label, /** @type {{tokens:number}|null} */ row) =>
-    `<div><span>${esc(label)}</span><strong>${esc(row ? fmtBig(row.tokens) : 'unavailable')}</strong></div>`;
-  const notes = [];
-  if (pace.month?.partial) notes.push(`This month is since ${localISO(pace.month.from)}.`);
-  if (pace.ytd?.partial) notes.push(`Year to date is since ${localISO(pace.ytd.from)}.`);
+  const pace = model?.pace ?? { month: null, prior: null, ytd: null, asOf: null };
+  const asOf = Number.isFinite(pace.asOf) ? pace.asOf : null;
+  const monthLabel = pace.month ? monthName(pace.month.from) : asOf == null ? 'This month' : monthName(asOf);
+  const priorAnchor = asOf == null ? null : new Date(new Date(asOf).getFullYear(), new Date(asOf).getMonth() - 1, 1).getTime();
+  const priorLabel = pace.prior ? monthName(pace.prior.from) : priorAnchor == null ? 'Last month' : monthName(priorAnchor);
+  const yearLabel = pace.ytd ? String(new Date(pace.ytd.from).getFullYear()) : asOf == null ? 'This year' : String(new Date(asOf).getFullYear());
+  const monthRange = !pace.month
+    ? 'Needs a full month of watching'
+    : pace.month.partial
+      ? `Since ${spokenDate(pace.month.from)}`
+      : asOf == null
+        ? ''
+        : daySpan(pace.month.from, asOf);
+  const priorRange = !pace.prior
+    ? 'Needs a full month of watching'
+    : pace.prior.capped
+      ? `All of ${monthName(pace.prior.from)}`
+      : daySpan(pace.prior.from, pace.prior.until);
+  let yearRange = 'Needs watching this year';
+  if (pace.ytd?.partial) yearRange = `Since ${spokenDate(pace.ytd.from)}`;
+  else if (pace.ytd && asOf != null) yearRange = `January 1 – ${monthName(asOf)} ${new Date(asOf).getDate()}`;
   let change = 'Month-over-month comparison: unavailable until two complete months have been observed.';
   if (pace.month && pace.prior) {
     const delta = pace.month.tokens - pace.prior.tokens;
-    const against = pace.prior.capped ? 'last month' : 'the same days last month';
+    const against = pace.prior.capped ? priorLabel : `the same days in ${priorLabel}`;
     change =
       delta === 0
-        ? `This month matches ${against}.`
-        : `This month is ${fmtBig(Math.abs(delta))} ${delta > 0 ? 'more than' : 'fewer than'} ${against}.`;
+        ? `${monthLabel} matches ${against}.`
+        : `${monthLabel} is ${fmtBig(Math.abs(delta))} ${delta > 0 ? 'more than' : 'fewer than'} ${against}.`;
   }
-  const fine = `${change} ${notes.join(' ')} Estimated context tokens not re-sent, from characters / 4. This is not a causal measurement. Codex and Grok have no figure for context not re-sent.`;
-  return `<article class="card pace" id="pace"><header class="card-h"><h2>Month and year to date</h2><span class="mark">Estimated</span></header><div class="cmp">${cell('This month', pace.month)}${cell('Last month', pace.prior)}${cell('Year to date', pace.ytd)}</div><p class="fine">${esc(fine)}</p></article>`;
+  const all = model?.totals?.tokens;
+  const allNote = pace.ytd && Number.isFinite(all) && all !== pace.ytd.tokens ? ` All sessions together: ${fmtBig(all)}.` : '';
+  const method = `Estimate for Claude only, from characters / 4. This is not a causal measurement. Codex and Grok are not included.${allNote}`;
+  return `<div class="pace-grid">${paceFigure(monthLabel, monthRange, pace.month ? pace.month.tokens : null)}${paceFigure(priorLabel, priorRange, pace.prior ? pace.prior.tokens : null)}${paceFigure(yearLabel, yearRange, pace.ytd ? pace.ytd.tokens : null)}</div><p class="pace-change">${esc(change)}</p><p class="fine">${esc(method)}</p>`;
 }
 
 /** @param {ReturnType<typeof overviewModel>} model */
 function periodCard(model) {
   const { insight, days, strip } = model;
-  const label = days === 1 ? '1 day' : `${days} days`;
+  const window = days === 1 ? 'Last day' : `Last ${days} days`;
   const previous = insight?.previousContext;
-  const prev =
+  const yesterday = strip.length > 1 ? fmtBig(finite(strip[strip.length - 2].tokens)) : '0';
+  const before = days === 1 ? 'The day before' : `The ${days} days before`;
+  const prev = previous == null || !Number.isFinite(previous) ? 'unavailable' : fmtBig(previous);
+  const note =
     previous == null || !Number.isFinite(previous)
       ? '<p class="fine">Previous-period comparison: unavailable until two complete periods have been observed.</p>'
-      : `<p class="fine">Previous equal period: estimated ${esc(fmtBig(previous))} context tokens not re-sent.</p>`;
-  return `<article class="card metric"><header class="card-h"><h2>Not re-sent this period</h2></header><p class="stat">${esc(fmtBig(finite(insight?.context?.tokens)))}</p><p class="sub">estimated tokens not re-sent · ${esc(label)} · ${esc(String(finite(insight?.context?.calls)))} calls</p>${spark(strip.slice(-days).map((d) => finite(d.tokens)))}${prev}</article>`;
+      : '';
+  const calls = finite(insight?.context?.calls);
+  return `<article class="card metric"><header class="card-h"><h2>Claude context not sent again</h2><span class="mark">Estimated</span></header><p class="stat">${esc(fmtBig(finite(insight?.context?.tokens)))}</p><p class="sub">${esc(`${window} · ${calls} call${calls === 1 ? '' : 's'}`)}</p>${spark(strip.slice(-days).map((d) => finite(d.tokens)))}<div class="cmp"><div><span>Yesterday</span><strong>${esc(yesterday)}</strong></div><div><span>${esc(before)}</span><strong>${esc(prev)}</strong></div></div>${note}</article>`;
 }
 
 /** @param {ReturnType<typeof overviewModel>} model */
@@ -386,42 +441,43 @@ function ringCard(model) {
     const pct = windowPct < 1 ? windowPct.toFixed(2) : windowPct.toFixed(1);
     const fresh = fmtBig(Math.round(1e6 / calib.fresh));
     const read = fmtBig(Math.round(1e6 / calib.read));
-    return `<article class="card metric ring-card"><header class="card-h"><h2>Window share</h2></header><div class="ring-wrap">${ring(Number(pct))}<div class="ring-mid"><strong>${esc(pct)}%</strong></div></div><p class="sub">estimated share of one 5-hour window</p><p class="fine">1% is about ${esc(fresh)} new tokens or ${esc(read)} cached ones.</p></article>`;
+    return `<article class="card metric ring-card"><header class="card-h"><h2>Share of one 5-hour window</h2><span class="mark">Estimated</span></header><div class="ring-wrap">${ring(Number(pct))}<div class="ring-mid"><strong>${esc(pct)}%</strong></div></div><p class="fine">Estimated share of one 5-hour window. 1% is about ${esc(fresh)} new tokens, or ${esc(read)} when those tokens are cached.</p></article>`;
   }
   const sessions = finite(totals?.sessions);
   const contributed = finite(totals?.contributed);
   const pct = sessions ? Math.round((contributed / sessions) * 100) : 0;
-  return `<article class="card metric ring-card"><header class="card-h"><h2>Sessions smaller</h2></header><div class="ring-wrap">${ring(pct)}<div class="ring-mid"><strong>${pct}%</strong></div></div><p class="fine">${esc(String(contributed))} of ${esc(String(sessions))} sessions started below the first snapshot.</p></article>`;
+  return `<article class="card metric ring-card"><header class="card-h"><h2>Sessions that started smaller</h2><span class="mark">Measured</span></header><div class="ring-wrap">${ring(pct)}<div class="ring-mid"><strong>${pct}%</strong></div></div><p class="fine">${esc(String(contributed))} of ${esc(String(sessions))} sessions started below the first snapshot.</p></article>`;
 }
 
 /** @param {ReturnType<typeof overviewModel>} model */
 function startCard(model) {
   const { start } = model;
   if (!start || !Number.isFinite(start.first) || !Number.isFinite(start.last)) {
-    return card('Starting context you control', 'Measured', '<p>Run <code>limitcast trim</code> once to record your starting context.</p>');
+    return card('Starting size', 'Measured', '<p>Run <code>limitcast trim</code> once to record your starting context.</p>');
   }
   const from = Math.round(start.first / 4);
   const to = Math.round(start.last / 4);
   const delta = to - from;
-  const change = delta === 0 ? 'no change' : `${delta > 0 ? '+' : '-'}${fmtBig(Math.abs(delta))}`;
+  const change =
+    delta === 0 ? 'No change since the first reading.' : `${delta > 0 ? 'Up' : 'Down'} ${fmtBig(Math.abs(delta))} since the first reading.`;
   return card(
-    'Starting context you control',
+    'Starting size',
     'Measured',
-    `<p class="stat fit">${esc(`~${fmtBig(from)} to ~${fmtBig(to)}`)}</p><p class="sub">measured starting size</p><p class="fine">Controllable start, ${esc(change)}. This series can rise while the estimate stays positive.</p>`,
+    `<p class="stat fit">${esc(`~${fmtBig(to)} now`)}</p><p class="sub">measured starting size of a Claude session</p><p class="fine">${esc(`First reading ~${fmtBig(from)}. ${change}`)}</p>`,
   );
 }
 
 /** @param {ReturnType<typeof overviewModel>} model */
 function forecastCard(model) {
   const { totals } = model;
-  if (!finite(totals?.hits)) return card('Forecast before the limit', 'Measured', '<p>No limit has been reached.</p>', 'forecast');
+  if (!finite(totals?.hits)) return card('Warned before the limit', 'Measured', '<p>No limit has been reached.</p>', 'forecast');
   const leads = (Array.isArray(totals?.leads) ? totals.leads : []).filter((n) => Number.isFinite(n) && n >= 0);
   const avg = leads.length ? leads.reduce((a, b) => a + b, 0) / leads.length : null;
-  const ahead = avg === null ? '' : `, on average ${fmtMin(avg)} ahead`;
+  const ahead = avg === null ? '' : ` On average ${fmtMin(avg)} ahead.`;
   return card(
-    'Forecast before the limit',
+    'Warned before the limit',
     'Measured',
-    `<p class="stat">${esc(`${leads.length} of ${finite(totals?.watched)}`)}</p><p class="fine">Forecast risk before ${esc(String(leads.length))} of ${esc(String(finite(totals?.watched)))} limits${esc(ahead)}. ${esc(String(finite(totals?.hits)))} reached. Replayed from recorded readings.</p>`,
+    `<p class="stat">${esc(`${leads.length} of ${finite(totals?.watched)}`)}</p><p class="sub">Limits that had a warning before they were reached</p><p class="fine">${esc(`${finite(totals?.hits)} reached.${ahead} Replayed from saved readings.`)}</p>`,
     'forecast',
   );
 }
@@ -447,7 +503,7 @@ function guardCard(model, guard) {
   return card(
     'What the guard did',
     'Counted only',
-    `<p>${esc(applied)}</p>${after ? `<p class="fine">${esc(after)}</p>` : ''}<p class="fine">Holds and warnings are not measured saved tokens or proven prevented interruptions.</p>`,
+    `<p class="sub">How many times the guard stepped in</p><p>${esc(applied)}</p>${after ? `<p class="fine">${esc(after)}</p>` : ''}<p class="fine">Holds and warnings are not measured saved tokens or proven prevented interruptions.</p>`,
     'guard',
   );
 }
@@ -499,9 +555,9 @@ function useCard(model, sources = [], project = null) {
       )
       .join('');
     return card(
-      'Recorded use',
+      'Tokens used',
       'Measured',
-      `<p class="sub">tokens used</p><p>Recorded consumption, not an effect of limitcast. No recorded activity does not prove a tool was unused.</p><div class="table"><table><thead><tr><th>Tool</th><th class="num">New input + cache writes</th><th class="num">Cached reads</th><th class="num">Output</th><th class="num">Active days</th></tr></thead><tbody>${rows}</tbody></table></div>`,
+      `<p class="sub">What Claude, Codex, and Grok consumed</p><p>This is usage, separate from context that was not sent again. No recorded activity does not prove a tool was unused.</p><div class="table"><table><thead><tr><th>Tool</th><th class="num">New input and cache writes</th><th class="num">Cached reads</th><th class="num">Output</th><th class="num">Active days</th></tr></thead><tbody>${rows}</tbody></table></div>`,
       'use',
     );
   }
@@ -522,7 +578,7 @@ function useCard(model, sources = [], project = null) {
   return card(
     'New tokens used',
     'Measured',
-    `<p class="sub">tokens used</p><p class="fine">New input, cache writes, and output. Cached reads are left out.</p>${rows}${top}<p class="fine">Counted from local transcripts. Codex and Grok have no figure for context not re-sent.</p>`,
+    `<p class="sub">What the tools consumed in this period</p><p class="fine">New input, cache writes, and output. Cached reads are left out.</p>${rows}${top}<p class="fine">Counted from local transcripts. Codex and Grok have no figure for context not re-sent.</p>`,
     'use',
   );
 }
@@ -535,7 +591,7 @@ function hiddenDays(model) {
         `<tr><td>${esc(d.label)}</td><td class="num">${esc(String(finite(d.tokens)))}</td><td class="num">${esc(String(finite(d.events)))}</td></tr>`,
     )
     .join('');
-  return `<table class="day-table"><thead><tr><th>Date</th><th>Estimated tokens</th><th>Applied events</th></tr></thead><tbody>${rows}</tbody></table>`;
+  return `<table class="day-table"><thead><tr><th>Date</th><th>Context not sent again</th><th>Guard events</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 /** Windows the Ghostty footer already shows from these same forecast rows. */
@@ -650,6 +706,20 @@ export function bindHtml(binding, hits = []) {
   return `<section class="bind" id="forecast-lead"><p class="bind-line">${esc(line)}</p><ul>${body}${rest}</ul></section>`;
 }
 
+/**
+ * A titled group, so each part of the page says what it is before the numbers.
+ * @param {string} title
+ * @param {string} mark
+ * @param {string} lead
+ * @param {string} body
+ * @param {string} [id]
+ */
+function block(title, mark, lead, body, id = '') {
+  const badge = mark ? `<span class="mark">${esc(mark)}</span>` : '';
+  const text = lead ? `<p class="block-lead">${esc(lead)}</p>` : '';
+  return `<section class="block"${id ? ` id="${id}"` : ''}><header class="block-h"><h2>${esc(title)}</h2>${badge}</header>${text}${body}</section>`;
+}
+
 /** @param {ReturnType<typeof overviewModel>} model */
 function legacyNote(model) {
   if (!model.legacy) return '';
@@ -672,7 +742,7 @@ export function overviewHtml(model, windows = {}) {
   const { strip } = view;
   const windowLabel = view.days === 1 ? '1 day' : `${finite(view.days, 7) || 7} days`;
   const from = Number.isFinite(view.insight?.since) ? localISO(view.insight.since) : '';
-  const today = strip.at(-1)?.label ?? '';
+  const today = labelDate(strip.at(-1)?.label ?? '');
   const run = activeRun(strip);
   const runLabel = run > 0 ? `<span class="run">${run} active day${run === 1 ? '' : 's'} in a row</span>` : '';
   const opt = windows && typeof windows === 'object' ? windows : {};
@@ -682,7 +752,7 @@ export function overviewHtml(model, windows = {}) {
     extra: opt.extra ?? null,
   });
   const bound = bindHtml(opt.binding, opt.hits);
-  const range = from ? `<span class="range-from">from ${esc(from)}</span>` : '';
+  const range = from ? `<span class="range-from">Since ${esc(labelDate(from))}</span>` : '';
   const context = contextCard(view);
   const period = periodCard(view);
   const ring = ringCard(view);
@@ -690,21 +760,25 @@ export function overviewHtml(model, windows = {}) {
   const forecast = forecastCard(view);
   const pace = paceCard(view);
   const heat = `<article class="card heat-card">${heatmap(strip)}${legacyNote(view)}</article>`;
-  const chart = `<article class="card chart-card"><header class="card-h"><h2>Daily context not re-sent</h2><span class="fine">26 weeks</span></header>${areaChart(strip)}</article>`;
+  const chart = `<article class="card chart-card"><header class="card-h"><h2>Last 26 weeks</h2></header>${areaChart(strip)}</article>`;
   const guard = guardCard(view, opt.guard);
   const use = useCard(view, opt.sources, opt.project);
   const copy = (/** @type {string} */ html) => html.replace(/ id="[^"]+"/g, '');
   const head = (/** @type {string} */ title, /** @type {string} */ extra = '') =>
     `<header class="top"><div class="top-title"><h1>${esc(title)}</h1><p class="when">${esc(today)}</p></div><div class="top-side"><span class="rangebar"><span class="pill">${esc(windowLabel)}</span>${range}</span>${extra}</div></header>`;
-  const usedLegend =
-    '<p class="legend"><span class="tag">Used</span> plan windows, extra spend, and new tokens. <span class="tag tag-est">Estimated</span> context not re-sent, from characters / 4. This is not a causal measurement.</p>';
+  const weekTitle = view.days === 1 ? 'Last day' : `Last ${windowLabel}`;
+  const monthLead = 'Claude starting context that later calls in the same session did not send again.';
+  const weekLead = 'Separate from the month and the year above.';
+  const otherLead = 'Starting size, window share, and warnings. None of these is the month total.';
+  const dayLead = 'Each square and each point is one local day.';
+  const days = `<div class="split">${heat}${chart}</div>`;
   return [
-    `<section class="pane pane-overview" id="overview">${head('Overview', runLabel)}${usedLegend}${limits}${bound}<div class="metric-row">${context}${period}${ring}${start}${forecast}</div>${pace}<div class="split">${heat}${chart}</div><div class="grid two">${guard}${use}</div>${hiddenDays(view)}</section>`,
+    `<section class="pane pane-overview" id="overview">${head('Overview', runLabel)}${block('Usage limits', '', '', `${limits}${bound}`)}${block('Context not sent again', 'Estimated', monthLead, pace, 'pace')}${block(weekTitle, '', weekLead, period)}${block('Other readings', '', otherLead, `<div class="metric-row rest">${start}${ring}${forecast}</div>`)}${block('Day by day', '', dayLead, days)}${block('Guard and tokens used', '', 'Guard actions are counts. The bars are tokens the tools used.', `<div class="grid two">${guard}${use}</div>`)}${hiddenDays(view)}</section>`,
     `<section class="pane pane-windows">${head('Limits')}<p class="legend"><span class="tag">Used</span> plan windows and extra spend.</p>${copy(limits)}</section>`,
-    `<section class="pane pane-context">${head('Context')}<p class="legend"><span class="tag tag-est">Estimated</span> context not re-sent, from characters / 4. This is not a causal measurement.</p>${copy(pace)}<div class="metric-row metric-pair">${copy(context)}${copy(period)}${copy(ring)}${copy(start)}</div><div class="split">${copy(heat)}${copy(chart)}</div></section>`,
-    `<section class="pane pane-forecast">${head('Forecast')}${copy(bound)}${copy(forecast)}</section>`,
-    `<section class="pane pane-guard">${head('Guard')}${copy(guard)}</section>`,
-    `<section class="pane pane-use">${head('New tokens')}${copy(use)}</section>`,
+    `<section class="pane pane-context">${head('Context')}<p class="legend"><span class="tag tag-est">Estimated</span> Claude context that later calls did not send again. This is not a causal measurement.</p>${block('Context not sent again', 'Estimated', monthLead, copy(pace))}${block('All sessions', '', 'Every watched session, not only this year.', `<div class="metric-row metric-pair">${context}${copy(period)}</div>`)}${block('Day by day', '', dayLead, copy(days))}</section>`,
+    `<section class="pane pane-forecast">${head('Forecast')}${block('Warnings before a limit', '', 'How often a warning came before the limit, from saved readings.', `${copy(bound)}${copy(forecast)}`)}</section>`,
+    `<section class="pane pane-guard">${head('Guard')}${block('Guard actions', '', 'Counts only. These are not tokens.', copy(guard))}</section>`,
+    `<section class="pane pane-use">${head('New tokens')}${block('Tokens the tools used', '', 'Separate from context that was not sent again.', copy(use))}</section>`,
   ].join('');
 }
 

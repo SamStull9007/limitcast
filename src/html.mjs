@@ -264,7 +264,20 @@ body.app .metric-row { display: grid; grid-template-columns: 1.2fr 0.95fr 0.72fr
 body.app .metric-pair { grid-template-columns: 1fr 1fr; }
 body.app .split { display: grid; grid-template-columns: 0.85fr 1.15fr; gap: 8px; margin-top: 8px; }
 body.app .grid.two { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 8px; margin-top: 8px; }
-body.app .pace { margin-top: 8px; }
+body.app .block { margin-top: 16px; }
+body.app .block-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 0 2px 4px; }
+body.app .block-h h2 { font-size: 16px; font-weight: 650; letter-spacing: -0.03em; color: #edf1f4; }
+body.app .block-lead { margin: 0 2px 8px; color: #c5ced6; font-size: 13px; max-width: 72ch; }
+body.app .pace-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+body.app .pace-cell { background: #181c21; border: 1px solid #30363d; border-radius: 10px; padding: 12px 14px 10px; }
+body.app .pace-k { margin: 0; color: #a8b2bc; font-size: 13px; font-weight: 650; }
+body.app .pace-range { margin: 2px 0 0; color: #c5ced6; font-size: 12px; }
+body.app .pace-cell .stat { font-size: 32px; margin: 8px 0 0; }
+body.app .pace-cell .stat.is-missing { font-size: 18px; color: #a8b2bc; font-weight: 600; }
+body.app .pace-change { margin: 8px 2px 0; font-size: 14px; font-weight: 650; }
+body.app .metric-row.rest { grid-template-columns: 1fr 1fr 1fr; margin-top: 0; }
+body.app .block .split, body.app .block .grid.two { margin-top: 0; }
+body.app .heat-top .fine { margin: 0; }
 body.app .card { background: #181c21; border: 1px solid #30363d; border-radius: 10px; padding: 8px 10px 8px; box-shadow: inset 0 1px 0 rgba(237, 241, 244, 0.05); }
 body.app .card-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 body.app .card h2 { font-size: 12px; font-weight: 600; color: #a8b2bc; }

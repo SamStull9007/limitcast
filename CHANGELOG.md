@@ -7,6 +7,7 @@
 - Used figures (plan windows, extra spend, new tokens) are labeled apart from the estimated context that was not re-sent. That estimate is still not a causal savings total.
 - `limitcast results --html` replaces the page only after the file is complete. A failed refresh leaves the last page in place. A reading that is not a number stays off the page. The menu bar reloads only after that refresh exits cleanly, and a page that will not open says so.
 - The local dashboard shows estimated context not re-sent for this month, the same days last month, and the year to date. A month that was not fully watched is unavailable, not zero. The figure stays an estimate, not a causal savings total.
+- The month comparison names the months and writes a start date as October 24, 2026. Overview groups usage limits, that comparison, the selected range, other readings, each day, and guard actions so each number has a title.
 
 ## 0.23.0 — 2026-12-12
 
