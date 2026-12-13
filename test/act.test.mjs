@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -150,6 +150,12 @@ test('CLI: free features and the status line hint when wrapping a status line', 
   assert.match(execFileSync('node', [bin, 'results', '--html', '--no-open', '--out', join(state, 'dashboard.html')], { env }).toString(), /Wrote/);
   const page = readFileSync(join(state, 'dashboard.html'), 'utf8');
   assert.match(page, /What Limitcast measured/);
+  assert.match(page, /<!doctype html>/);
+  assert.match(page, /<\/html>/);
+  assert.equal(
+    readdirSync(state).some((name) => name.includes('.tmp')),
+    false,
+  );
   assert.doesNotMatch(page, /tokens saved/);
   // Free: the wrapped status line is passed through untouched, with limitcast's line under it.
   const out = execFileSync('node', [bin, 'statusline', '--', 'echo', 'mine'], { input: '{}', env }).toString();

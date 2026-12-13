@@ -2,7 +2,7 @@
 // @ts-check
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   APPLY_BLOCKED,
@@ -37,7 +37,7 @@ import {
   stillColdMessage,
   warningStep,
 } from '../src/cold.mjs';
-import { extraUsagePath, overviewHtml, overviewModel, parseExtraUsage, stripStart, topClaudeProject } from '../src/dashboard.mjs';
+import { emptyOverview, extraUsagePath, overviewHtml, overviewModel, parseExtraUsage, stripStart, topClaudeProject } from '../src/dashboard.mjs';
 import { unknownFlag } from '../src/flags.mjs';
 import { forecastAll, oneClaudeAccount, resetTarget } from '../src/forecast.mjs';
 import { formatChecks } from '../src/formats.mjs';
@@ -68,7 +68,7 @@ import {
 } from '../src/grok.mjs';
 import { runGuard } from '../src/guard.mjs';
 import { accountForecasts, bindingLine, compactHint, headroom, lastCall, lastCallTokens, lineText } from '../src/hints.mjs';
-import { htmlPage } from '../src/html.mjs';
+import { dashboardPageComplete, htmlPage } from '../src/html.mjs';
 import { admitSpawn, clearSpawn } from '../src/inflight.mjs';
 import { insightsReport, insightsShare, periodInsights } from '../src/insights.mjs';
 import { codexHooksPath, doctor, install, installedFeatures, readSettings, settingsPath, uninstall } from '../src/install.mjs';
@@ -98,7 +98,7 @@ import { loadBlocks, logBlock, resultsReport, resultsShare, resultsStats, weekly
 import { claudeSamples, readCodex } from '../src/sources.mjs';
 import { getSessionCap, promptSpend, setSessionCap } from '../src/spend.mjs';
 import { countInteractiveSince, latestInteractiveTranscript } from '../src/startup.mjs';
-import { KEEP_MS, load, record, stateDir } from '../src/store.mjs';
+import { KEEP_MS, load, record, stateDir, writeAtomic } from '../src/store.mjs';
 import {
   budgetSpent,
   getBudget,
@@ -1345,36 +1345,62 @@ if (cmd === '_optimize-hook') {
     } catch {
       extra = null;
     }
-    const overview = overviewHtml(
-      overviewModel({
-        now,
-        days: days(),
-        value,
-        totals,
-        start,
-        insight,
-        stripBlocks: loadBlocks(stripStart(now)),
-        hasReadings: Boolean(totals.since) || samples.length > 0,
-      }),
-      {
-        rows,
-        grokCap,
-        grokNote,
-        binding: bindingLine(rows, getGrokBudget(), clock),
-        hits: periodStats.hits,
-        sources,
-        project: topClaudeProject(usage.filter((u) => u.t >= since)),
-        guard: {
-          hit: periodStats.outcomes.filter((o) => o.outcome === 'hit').length,
-          under: periodStats.outcomes.filter((o) => o.outcome === 'under').length,
-          open: periodStats.outcomes.filter((o) => o.outcome === 'open').length,
+    let overview;
+    try {
+      overview = overviewHtml(
+        overviewModel({
+          now,
+          days: days(),
+          value,
+          totals,
+          start,
+          insight,
+          stripBlocks: loadBlocks(stripStart(now)),
+          hasReadings: Boolean(totals.since) || samples.length > 0,
+        }),
+        {
+          rows,
+          grokCap,
+          grokNote,
+          binding: bindingLine(rows, getGrokBudget(), clock),
+          hits: periodStats.hits,
+          sources,
+          project: topClaudeProject(usage.filter((u) => u.t >= since)),
+          guard: {
+            hit: periodStats.outcomes.filter((o) => o.outcome === 'hit').length,
+            under: periodStats.outcomes.filter((o) => o.outcome === 'under').length,
+            open: periodStats.outcomes.filter((o) => o.outcome === 'open').length,
+          },
+          extra,
         },
-        extra,
-      },
-    );
-    writeFileSync(out, htmlPage(md, { title: 'What Limitcast measured', generated: new Date(now).toLocaleString(), overview }));
-    console.log(`Wrote ${out}`);
-    if (!args.includes('--no-open')) {
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'unreadable readings';
+      console.error(`Overview unavailable: ${message}`);
+      if (existsSync(out)) {
+        console.error(`Left ${out} unchanged.`);
+        process.exitCode = 1;
+        overview = '';
+      } else overview = emptyOverview(days());
+    }
+    if (overview) {
+      const page = htmlPage(md, { title: 'What Limitcast measured', generated: new Date(now).toLocaleString(), overview });
+      if (!dashboardPageComplete(page)) {
+        console.error('Dashboard page was incomplete, so the previous file was left in place.');
+        process.exitCode = 1;
+      } else {
+        try {
+          mkdirSync(dirname(out), { recursive: true });
+          writeAtomic(out, page);
+          console.log(`Wrote ${out}`);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'write failed';
+          console.error(`Could not write ${out}: ${message}`);
+          process.exitCode = 1;
+        }
+      }
+    }
+    if (!process.exitCode && !args.includes('--no-open') && existsSync(out)) {
       const opener = spawn(
         ...hostCommand(process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open', [out]),
         { detached: true, stdio: 'ignore', windowsHide: true },

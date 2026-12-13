@@ -18,6 +18,9 @@ test('the panel source pins the window to the top and stays on this computer', (
   assert.match(src, /hidesOnDeactivate = true/);
   assert.match(src, /keyCode == 53/);
   assert.match(src, /cornerRadius = 16/);
+  assert.match(src, /didFailProvisionalNavigation/);
+  assert.match(src, /terminationStatus == 0/);
+  assert.match(src, /refreshing = false/);
   assert.doesNotMatch(src, /https?:/);
 });
 

@@ -5,6 +5,7 @@
 - The local dashboard sidebar switches sections without leaving the page. Overview, Limits, Context, Forecast, Guard, New tokens, and the full report each stay one click away. The menu-bar window keeps JavaScript off and makes no network request.
 - Claude extra usage is a row on the quota table, read from the local spending-cap cache already on this computer. A missing reading says so. A reading older than 30 minutes is marked stale.
 - Used figures (plan windows, extra spend, new tokens) are labeled apart from the estimated context that was not re-sent. That estimate is still not a causal savings total.
+- `limitcast results --html` replaces the page only after the file is complete. A failed refresh leaves the last page in place. A reading that is not a number stays off the page. The menu bar reloads only after that refresh exits cleanly, and a page that will not open says so.
 
 ## 0.23.0 — 2026-12-12
 

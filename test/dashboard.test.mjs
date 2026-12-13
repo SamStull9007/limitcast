@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import {
   bindHtml,
+  emptyOverview,
   extraUsagePath,
   limitsHtml,
   overviewHtml,
@@ -13,7 +14,7 @@ import {
   stripStart,
   topClaudeProject,
 } from '../src/dashboard.mjs';
-import { htmlPage } from '../src/html.mjs';
+import { dashboardPageComplete, htmlPage } from '../src/html.mjs';
 import { whySlices } from '../src/where.mjs';
 
 const isolated = mkdtempSync(join(tmpdir(), 'lc-dash-'));
@@ -429,4 +430,61 @@ test('the page puts the overview above the report inside the app shell', () => {
   assert.match(page, /https:\/\/limitcast\.dev/);
   const plain = htmlPage('# Hi', { title: 't', generated: 't' });
   assert.doesNotMatch(plain, /class="app"/);
+  assert.equal(dashboardPageComplete(page), true);
+  assert.equal(dashboardPageComplete('half'), false);
+});
+
+test('a broken reading still draws every pane and does not print NaN', () => {
+  const broken = overviewModel({
+    now,
+    days: 7,
+    value: { sessions: null },
+    totals: { tokens: 0, sessions: 0, hits: 1, watched: 1, leads: [NaN], windowPct: NaN, calib: { fresh: 0, read: 0 } },
+    start: { first: NaN, last: NaN },
+    insight: {},
+    stripBlocks: [null, { t: 'nope' }],
+    hasReadings: true,
+  });
+  assert.equal(broken.legacy, 0);
+  assert.ok(broken.strip.length > 0);
+  const html = overviewHtml(broken, {
+    rows: [{ src: 'claude', win: '5h', pct: NaN }],
+    sources: [{ label: 'Tool results', tokens: 0, share: NaN }],
+    hits: [{ src: 'claude', win: '5h', at: now, warnedAt: now + 120_000 }],
+    project: { name: 12, tokens: NaN },
+  });
+  assert.doesNotMatch(html, /NaN|Infinity/);
+  for (const pane of ['overview', 'windows', 'context', 'forecast', 'guard', 'use']) assert.match(html, new RegExp(`pane-${pane}`));
+  assert.match(html, /no advance warning/);
+  assert.doesNotMatch(html, /warned -/);
+  assert.match(emptyOverview(7), /limitcast doctor/);
+  assert.equal(topClaudeProject(null), null);
+  assert.match(bindHtml('still fine', null), /still fine/);
+  const unreadable = overviewHtml(
+    overviewModel({
+      now,
+      days: 7,
+      value: { sessions: { bad: 1 } },
+      totals: { tokens: 0, sessions: 1, hits: 0 },
+      start: { first: 4000, last: 4000 },
+      insight: {},
+      stripBlocks: [],
+      hasReadings: true,
+    }),
+  );
+  assert.match(unreadable, /no smaller than when limitcast first measured it/);
+  assert.match(unreadable, /1 session record has no per-call timestamps/);
+  assert.doesNotMatch(unreadable, /NaN/);
+});
+
+test('extra usage rejects a future clock and a non-finite amount', () => {
+  assert.equal(parseExtraUsage(`TIMESTAMP=${Math.floor((now + 10 * 60_000) / 1000)}\nCOST_USED=1\nCOST_LIMIT=2\nCOST_CURRENCY=EUR`, now), null);
+  assert.equal(parseExtraUsage(`TIMESTAMP=1\nCOST_USED=${'9'.repeat(400)}\nCOST_LIMIT=2\nCOST_CURRENCY=EUR`, now), null);
+  const skewed = parseExtraUsage(`TIMESTAMP=${now + 60_000}\nCOST_USED=1.00\nCOST_LIMIT=2\nCOST_CURRENCY=USD`, now);
+  assert.ok(skewed);
+  assert.equal(skewed.stale, false);
+  assert.equal(skewed.at, now);
+  const reset = new Date(2026, 5, 21, 16, 10).getTime();
+  const pace = limitsHtml([{ src: 'claude', win: '7d', pct: 10, reset, verdict: 'OK', today: { budget: 8, used: -1 } }], {});
+  assert.doesNotMatch(pace, /daily pace/);
 });

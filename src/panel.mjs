@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { arch } from 'node:os';
 import { join } from 'node:path';
-import { stateDir } from './store.mjs';
+import { stateDir, writeAtomic } from './store.mjs';
 
 export const panelApp = () => join(stateDir(), 'limitcast-panel.app');
 export const panelConfigPath = () => join(stateDir(), 'panel.json');
@@ -31,6 +31,7 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
   var web: WKWebView?
   var watching: DispatchSourceFileSystemObject?
   var refreshing = false
+  var failed = false
   var outside: Any?
   var keys: Any?
 
@@ -184,6 +185,7 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     let page = config.page
     let extra = config.env ?? [:]
     DispatchQueue.global(qos: .userInitiated).async {
+      var started = false
       let process = Process()
       process.executableURL = URL(fileURLWithPath: cmd[0])
       process.arguments = Array(cmd.dropFirst())
@@ -192,15 +194,27 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
       process.environment = current
       process.standardOutput = FileHandle.nullDevice
       process.standardError = FileHandle.nullDevice
-      try? process.run()
-      process.waitUntilExit()
+      do {
+        try process.run()
+        started = true
+        process.waitUntilExit()
+      } catch {
+        started = false
+      }
+      let ok = started && process.terminationStatus == 0
       DispatchQueue.main.async {
         MainActor.assumeIsolated {
           PanelApp.shared.refreshing = false
-          if FileManager.default.fileExists(atPath: page) { PanelApp.shared.load(page) }
+          if ok && FileManager.default.fileExists(atPath: page) { PanelApp.shared.load(page) }
         }
       }
     }
+  }
+
+  func showUnreadable() {
+    if failed { return }
+    failed = true
+    web?.loadHTMLString("<p style='font:14px -apple-system,sans-serif;color:#edf1f4;background:#101214'>The dashboard on this computer could not be opened. Right-click L and choose Refresh.</p>", baseURL: nil)
   }
 
   func readConfig() -> PanelConfig {
@@ -246,6 +260,18 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
       decisionHandler(.cancel)
     }
   }
+
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    failed = false
+  }
+
+  func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+    showUnreadable()
+  }
+
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+    showUnreadable()
+  }
 }
 
 MainActor.assumeIsolated {
@@ -265,7 +291,7 @@ MainActor.assumeIsolated {
  */
 export function writePanelConfig(page, refresh, env = {}) {
   mkdirSync(stateDir(), { recursive: true });
-  writeFileSync(panelConfigPath(), `${JSON.stringify({ page, refresh, env })}\n`);
+  writeAtomic(panelConfigPath(), `${JSON.stringify({ page, refresh, env })}\n`);
 }
 
 const plist = () => `<?xml version="1.0" encoding="UTF-8"?>

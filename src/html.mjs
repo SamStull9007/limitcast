@@ -164,6 +164,9 @@ function panelize(html) {
   return `<div class="report-grid">${blocks.join('')}</div>`;
 }
 
+/** True when a page is safe to publish over the one already on screen. @param {unknown} page */
+export const dashboardPageComplete = (page) => typeof page === 'string' && page.startsWith('<!doctype html>') && page.includes('</html>');
+
 /**
  * @param {string} md
  * @param {{title:string, generated:string, overview?:string}} o
