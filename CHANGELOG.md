@@ -6,6 +6,7 @@
 - Claude extra usage is a row on the quota table, read from the local spending-cap cache already on this computer. A missing reading says so. A reading older than 30 minutes is marked stale.
 - Used figures (plan windows, extra spend, new tokens) are labeled apart from the estimated context that was not re-sent. That estimate is still not a causal savings total.
 - `limitcast results --html` replaces the page only after the file is complete. A failed refresh leaves the last page in place. A reading that is not a number stays off the page. The menu bar reloads only after that refresh exits cleanly, and a page that will not open says so.
+- The local dashboard shows estimated context not re-sent for this month, the same days last month, and the year to date. A month that was not fully watched is unavailable, not zero. The figure stays an estimate, not a causal savings total.
 
 ## 0.23.0 — 2026-12-12
 

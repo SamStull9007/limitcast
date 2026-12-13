@@ -26,6 +26,66 @@ function localISO(ms) {
   return `${d.getFullYear()}-${m}-${day}`;
 }
 
+/** Local midnight on the first of the month. @param {number} ms */
+function monthStart(ms) {
+  const d = new Date(ms);
+  return new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+}
+
+/** Local midnight on 1 January. @param {number} ms */
+function yearStart(ms) {
+  const d = new Date(ms);
+  return new Date(d.getFullYear(), 0, 1).getTime();
+}
+
+/**
+ * The same clock time last month, or the start of this month when that date does not exist.
+ * @param {number} now
+ */
+function sameMomentLastMonth(now) {
+  const d = new Date(now);
+  const shifted = new Date(d.getFullYear(), d.getMonth() - 1, d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds(), d.getMilliseconds());
+  const expected = (d.getMonth() + 11) % 12;
+  if (shifted.getMonth() !== expected) return monthStart(now);
+  return shifted.getTime();
+}
+
+/**
+ * Estimated context tokens not re-sent for this month, the same point last month, and the year to date.
+ * A month that started before the baseline is unavailable, not zero. Records without call timestamps stay out of the sums.
+ * @param {import('./value.mjs').Value|null|undefined} value
+ * @param {number} now
+ */
+export function savingsPace(value, now) {
+  const empty = { month: null, prior: null, ytd: null };
+  if (!Number.isFinite(now) || !value || typeof value.sessions !== 'object' || value.sessions == null) return empty;
+  const watched = Number.isFinite(value.contextSince) ? value.contextSince : null;
+  if (watched == null || watched > now) return empty;
+  const thisStart = monthStart(now);
+  const priorAnchor = new Date(thisStart);
+  const priorStart = new Date(priorAnchor.getFullYear(), priorAnchor.getMonth() - 1, 1).getTime();
+  const priorUntil = sameMomentLastMonth(now);
+  /** @param {number} since @param {number} until */
+  const take = (since, until) => {
+    try {
+      const period = valuePeriod(value, since, until);
+      return { tokens: finite(period.tokens), legacy: finite(period.legacy) };
+    } catch {
+      return null;
+    }
+  };
+  const month = take(Math.max(thisStart, watched), now);
+  const prior = take(priorStart, Math.max(priorStart, priorUntil));
+  const ytd = take(Math.max(yearStart(now), watched), now);
+  if (!month || !ytd) return empty;
+  const priorOk = Boolean(prior) && watched <= priorStart;
+  return {
+    month: { tokens: month.tokens, from: Math.max(thisStart, watched), partial: watched > thisStart },
+    prior: priorOk ? { tokens: prior.tokens, from: priorStart, until: priorUntil, capped: priorUntil === thisStart } : null,
+    ytd: { tokens: ytd.tokens, from: Math.max(yearStart(now), watched), partial: watched > yearStart(now) },
+  };
+}
+
 const HEAT_WEEKS = 26;
 
 /** Monday of the week 25 weeks before the week that contains `now`. @param {number} now */
@@ -154,7 +214,16 @@ export function overviewModel({ now, days, value, totals, start, insight, stripB
   strip.push(oneDay(value, stripBlocks, today, now));
   const sessions = value && typeof value.sessions === 'object' && value.sessions ? Object.values(value.sessions) : [];
   const legacy = sessions.filter((s) => !s || typeof s !== 'object' || !Array.isArray(s.calls)).length;
-  return { hasReadings: true, days: dayCount, strip, legacy, totals: safeTotals, start: safeStart, insight: safeInsight };
+  return {
+    hasReadings: true,
+    days: dayCount,
+    strip,
+    legacy,
+    totals: safeTotals,
+    start: safeStart,
+    insight: safeInsight,
+    pace: savingsPace(value, now),
+  };
 }
 
 /** @param {string} title @param {string} mark @param {string} body @param {string} [id] */
@@ -273,6 +342,27 @@ function contextCard(model) {
   const previous = insight?.previousContext;
   const prev = previous == null || !Number.isFinite(previous) ? 'unavailable' : fmtBig(previous);
   return `<article class="card metric" id="context"><header class="card-h"><h2>Context not re-sent</h2><span class="mark">Estimated</span></header><p class="stat">${esc(fmtBig(tokens))}</p><p class="sub">${esc(sub)}</p><div class="cmp"><div><span>Yesterday</span><strong>${esc(yesterday)}</strong></div><div><span>Period</span><strong>${esc(fmtBig(finite(insight?.context?.tokens)))}</strong></div><div><span>Prior</span><strong>${esc(prev)}</strong></div></div><p class="fine">Estimated from characters / 4. This is not a causal measurement.</p>${start ? '' : '<p class="fine">Run <code>limitcast trim</code> once to record the controllable starting context.</p>'}</article>`;
+}
+
+/** This month, the same point last month, and the year to date. @param {ReturnType<typeof overviewModel>} model */
+function paceCard(model) {
+  const pace = model?.pace ?? { month: null, prior: null, ytd: null };
+  const cell = (/** @type {string} */ label, /** @type {{tokens:number}|null} */ row) =>
+    `<div><span>${esc(label)}</span><strong>${esc(row ? fmtBig(row.tokens) : 'unavailable')}</strong></div>`;
+  const notes = [];
+  if (pace.month?.partial) notes.push(`This month is since ${localISO(pace.month.from)}.`);
+  if (pace.ytd?.partial) notes.push(`Year to date is since ${localISO(pace.ytd.from)}.`);
+  let change = 'Month-over-month comparison: unavailable until two complete months have been observed.';
+  if (pace.month && pace.prior) {
+    const delta = pace.month.tokens - pace.prior.tokens;
+    const against = pace.prior.capped ? 'last month' : 'the same days last month';
+    change =
+      delta === 0
+        ? `This month matches ${against}.`
+        : `This month is ${fmtBig(Math.abs(delta))} ${delta > 0 ? 'more than' : 'fewer than'} ${against}.`;
+  }
+  const fine = `${change} ${notes.join(' ')} Estimated context tokens not re-sent, from characters / 4. This is not a causal measurement. Codex and Grok have no figure for context not re-sent.`;
+  return `<article class="card pace" id="pace"><header class="card-h"><h2>Month and year to date</h2><span class="mark">Estimated</span></header><div class="cmp">${cell('This month', pace.month)}${cell('Last month', pace.prior)}${cell('Year to date', pace.ytd)}</div><p class="fine">${esc(fine)}</p></article>`;
 }
 
 /** @param {ReturnType<typeof overviewModel>} model */
@@ -598,6 +688,7 @@ export function overviewHtml(model, windows = {}) {
   const ring = ringCard(view);
   const start = startCard(view);
   const forecast = forecastCard(view);
+  const pace = paceCard(view);
   const heat = `<article class="card heat-card">${heatmap(strip)}${legacyNote(view)}</article>`;
   const chart = `<article class="card chart-card"><header class="card-h"><h2>Daily context not re-sent</h2><span class="fine">26 weeks</span></header>${areaChart(strip)}</article>`;
   const guard = guardCard(view, opt.guard);
@@ -608,9 +699,9 @@ export function overviewHtml(model, windows = {}) {
   const usedLegend =
     '<p class="legend"><span class="tag">Used</span> plan windows, extra spend, and new tokens. <span class="tag tag-est">Estimated</span> context not re-sent, from characters / 4. This is not a causal measurement.</p>';
   return [
-    `<section class="pane pane-overview" id="overview">${head('Overview', runLabel)}${usedLegend}${limits}${bound}<div class="metric-row">${context}${period}${ring}${start}${forecast}</div><div class="split">${heat}${chart}</div><div class="grid two">${guard}${use}</div>${hiddenDays(view)}</section>`,
+    `<section class="pane pane-overview" id="overview">${head('Overview', runLabel)}${usedLegend}${limits}${bound}<div class="metric-row">${context}${period}${ring}${start}${forecast}</div>${pace}<div class="split">${heat}${chart}</div><div class="grid two">${guard}${use}</div>${hiddenDays(view)}</section>`,
     `<section class="pane pane-windows">${head('Limits')}<p class="legend"><span class="tag">Used</span> plan windows and extra spend.</p>${copy(limits)}</section>`,
-    `<section class="pane pane-context">${head('Context')}<p class="legend"><span class="tag tag-est">Estimated</span> context not re-sent, from characters / 4. This is not a causal measurement.</p><div class="metric-row metric-pair">${copy(context)}${copy(period)}${copy(ring)}${copy(start)}</div><div class="split">${copy(heat)}${copy(chart)}</div></section>`,
+    `<section class="pane pane-context">${head('Context')}<p class="legend"><span class="tag tag-est">Estimated</span> context not re-sent, from characters / 4. This is not a causal measurement.</p>${copy(pace)}<div class="metric-row metric-pair">${copy(context)}${copy(period)}${copy(ring)}${copy(start)}</div><div class="split">${copy(heat)}${copy(chart)}</div></section>`,
     `<section class="pane pane-forecast">${head('Forecast')}${copy(bound)}${copy(forecast)}</section>`,
     `<section class="pane pane-guard">${head('Guard')}${copy(guard)}</section>`,
     `<section class="pane pane-use">${head('New tokens')}${copy(use)}</section>`,

@@ -11,6 +11,7 @@ import {
   overviewHtml,
   overviewModel,
   parseExtraUsage,
+  savingsPace,
   stripStart,
   topClaudeProject,
 } from '../src/dashboard.mjs';
@@ -107,14 +108,15 @@ test('strip starts on the Monday 25 weeks before this week', () => {
 
 test('overview labels the five figures and keeps the legacy sessions out of the strip', () => {
   const html = render();
-  const marks = ['Estimated', 'Measured', 'Measured', 'Counted only', 'Measured'];
+  const marks = ['Estimated', 'Measured', 'Measured', 'Estimated', 'Counted only', 'Measured'];
+  const later = ['Estimated', 'Estimated', 'Measured', 'Measured', 'Counted only', 'Measured'];
   assert.deepEqual(
     [...pane(html, 'overview').matchAll(/class="mark">([^<]+)</g)].map((m) => m[1]),
     marks,
   );
   assert.deepEqual(
     [...html.matchAll(/class="mark">([^<]+)</g)].map((m) => m[1]),
-    [...marks, ...marks],
+    [...marks, ...later],
   );
   assert.match(html, /This is not a causal measurement/);
   assert.match(html, /Holds and warnings are not measured saved tokens or proven prevented interruptions/);
@@ -475,6 +477,48 @@ test('a broken reading still draws every pane and does not print NaN', () => {
   assert.match(unreadable, /no smaller than when limitcast first measured it/);
   assert.match(unreadable, /1 session record has no per-call timestamps/);
   assert.doesNotMatch(unreadable, /NaN/);
+});
+
+test('month over month and year to date use estimated context not re-sent', () => {
+  const at = (month, day, hour = 12) => new Date(2026, month, day, hour).getTime();
+  const watched = {
+    contextSince: at(0, 1, 0),
+    sessions: {
+      a: { at: at(4, 10), turns: 4, savedPerTurn: 100, calls: [at(4, 10), at(4, 20), at(5, 2), at(5, 10)] },
+      old: { at: at(3, 1), turns: 9, savedPerTurn: 500 },
+    },
+  };
+  const pace = savingsPace(watched, now);
+  assert.equal(pace.month.tokens, 200);
+  assert.equal(pace.prior.tokens, 100);
+  assert.equal(pace.ytd.tokens, 400);
+  assert.equal(pace.prior.capped, false);
+  const html = overviewHtml(
+    overviewModel({ now, days: 7, value: watched, totals, start: { first: 40_000, last: 36_000 }, insight, stripBlocks: [], hasReadings: true }),
+  );
+  assert.match(pane(html, 'overview'), /This month is 100 more than the same days last month/);
+  assert.match(pane(html, 'overview'), /Year to date/);
+  assert.equal((html.match(/id="pace"/g) || []).length, 1);
+  assert.doesNotMatch(html, /tokens saved/);
+  assert.doesNotMatch(html, /you saved/);
+  const late = savingsPace({ ...watched, contextSince: at(5, 10, 0) }, now);
+  assert.equal(late.month.tokens, 100);
+  assert.equal(late.month.partial, true);
+  assert.equal(late.prior, null);
+  assert.equal(late.ytd.tokens, 100);
+  assert.equal(savingsPace({ sessions: {} }, now).month, null);
+  assert.equal(savingsPace({ contextSince: now + 1000, sessions: {} }, now).ytd, null);
+  const march = new Date(2026, 2, 31, 15).getTime();
+  const overflow = savingsPace(
+    { contextSince: at(0, 1, 0), sessions: { a: { at: at(1, 28), turns: 1, savedPerTurn: 50, calls: [at(1, 28, 12)] } } },
+    march,
+  );
+  assert.equal(overflow.prior.capped, true);
+  assert.equal(overflow.prior.tokens, 50);
+  assert.match(
+    overviewHtml(overviewModel({ now, days: 7, value, totals, start: null, insight, stripBlocks: [], hasReadings: true })),
+    /unavailable until two complete months/,
+  );
 });
 
 test('extra usage rejects a future clock and a non-finite amount', () => {

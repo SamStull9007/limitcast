@@ -264,6 +264,7 @@ body.app .metric-row { display: grid; grid-template-columns: 1.2fr 0.95fr 0.72fr
 body.app .metric-pair { grid-template-columns: 1fr 1fr; }
 body.app .split { display: grid; grid-template-columns: 0.85fr 1.15fr; gap: 8px; margin-top: 8px; }
 body.app .grid.two { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 8px; margin-top: 8px; }
+body.app .pace { margin-top: 8px; }
 body.app .card { background: #181c21; border: 1px solid #30363d; border-radius: 10px; padding: 8px 10px 8px; box-shadow: inset 0 1px 0 rgba(237, 241, 244, 0.05); }
 body.app .card-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 body.app .card h2 { font-size: 12px; font-weight: 600; color: #a8b2bc; }
