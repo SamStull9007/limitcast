@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { codexServers, setEnabled } from './codex.mjs';
 import { windowMs } from './forecast.mjs';
 import { KEEP_MS, renameRetrying, stateDir, updateConfig, withStateLock } from './store.mjs';
+import { TOOL_LIMIT_MATCHER } from './toollimit.mjs';
 import { commitTransaction, editFiles, editText, readLedger, recoverTransaction } from './transaction.mjs';
 import { grokRoot, mtimeMs } from './usage.mjs';
 
@@ -746,7 +747,7 @@ export function installGrok(options, files) {
     if (wantAlerts) {
       // Grok accepts Claude's tool names in a matcher (Read is read_file) and its MCP calls as mcp__server__tool.
       (hooks.PreToolUse ??= []).push({
-        matcher: 'Read|Grep',
+        matcher: TOOL_LIMIT_MATCHER,
         hooks: [{ type: 'command', command: `${self} tool-limit --src grok`, timeout: 10 }],
       });
       // The optimizer PostToolUse hook matches every tool. When it is installed, it carries the notice too,

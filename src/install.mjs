@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { grokDoctor, grokHome, grokPresent, installGrok, uninstallGrok } from './grok.mjs';
 import { shellQuote as q, shellPath, shellPathname } from './platform.mjs';
 import { stateDir } from './store.mjs';
+import { TOOL_LIMIT_MATCHER } from './toollimit.mjs';
 import { editFiles, readText } from './transaction.mjs';
 
 export const settingsPath = () => join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'settings.json');
@@ -121,7 +122,12 @@ function installSettings(
       isToolCheck,
     );
     changes.push('added the large tool-output notice');
-    upsertHook(cfg, 'PreToolUse', { matcher: 'Read|Grep', hooks: [{ type: 'command', command: `${self} tool-limit`, timeout: 10 }] }, isToolLimit);
+    upsertHook(
+      cfg,
+      'PreToolUse',
+      { matcher: TOOL_LIMIT_MATCHER, hooks: [{ type: 'command', command: `${self} tool-limit`, timeout: 10 }] },
+      isToolLimit,
+    );
     changes.push('added the fat-tool limit check');
   }
   if (optimize) {

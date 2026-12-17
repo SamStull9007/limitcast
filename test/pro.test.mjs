@@ -330,6 +330,21 @@ test('readUsage finds Grok ledgers and decodes the project folder; skips a ledge
   );
 });
 
+test('readUsage finds Grok Build agent-host ledgers next to a sessions root', async () => {
+  const home = tmp('lc-grok-host-');
+  const sessions = join(home, 'sessions');
+  mkdirSync(sessions, { recursive: true });
+  const dir = join(home, 'agent-host', 'sessions', '905789f0-720a-43f0-9584-f91c32525a3a');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'meta.json'), JSON.stringify({ workspacePaths: ['/Users/me/proj'] }));
+  writeFileSync(join(dir, 'usage.json'), JSON.stringify({ sessionId: '905789f0', turns: [grokTurn(iso(0), 10, 0, 5)] }));
+  const u = await readUsage(0, { claude: tmp('e3-'), codex: tmp('e4-'), grok: sessions });
+  assert.deepEqual(
+    u.map((x) => [x.src, x.project, x.session, x.input, x.output]),
+    [['grok', '/Users/me/proj', '905789f0-720a-43f0-9584-f91c32525a3a', 10, 5]],
+  );
+});
+
 test('install appends the Codex guard last so trusted hooks keep their positions; re-install stays put; uninstall removes it', () => {
   const codexHome = tmp('lc-codex-inst-');
   const codexPath = join(codexHome, 'hooks.json');

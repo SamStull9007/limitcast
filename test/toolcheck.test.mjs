@@ -80,6 +80,7 @@ test('install --alerts adds the PostToolUse hook and uninstall removes it, leavi
   const pre = readSettings(path).hooks.PreToolUse;
   assert.equal(pre.length, 1);
   assert.equal(pre[0].hooks[0].command, '/x/limitcast tool-limit');
+  assert.match(pre[0].matcher, /query_crm_data/);
   const removed = uninstall(opts);
   assert.ok(removed.includes('removed the large tool-output notice'));
   assert.ok(removed.includes('removed the fat-tool limit check'));

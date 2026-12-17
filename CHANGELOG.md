@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The fat-tool PreToolUse matcher now includes HubSpot search and query tools, so the page-100 cap from 0.23.0 actually runs. `limitcast install --alerts` or `doctor --fix` updates an existing `Read|Grep` matcher. Every other MCP tool is still left untouched.
+- `report --why --src grok` reads Grok Build / Cursor ledgers at `~/.grok/agent-host/sessions/*/usage.json` as well as the CLI tree under `~/.grok/sessions`. The weekly percent from `grok-usage` is unchanged.
+
 ## 0.24.0 — 2026-12-13
 
 - The local dashboard sidebar switches sections without leaving the page. Overview, Limits, Context, Forecast, Guard, New tokens, and the full report each stay one click away. The menu-bar window keeps JavaScript off and makes no network request.

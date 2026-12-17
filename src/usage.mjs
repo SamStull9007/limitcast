@@ -1,7 +1,7 @@
 // @ts-check
 import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, join, sep } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 import { geminiProjectName, geminiProjects, geminiRoot, geminiUsage } from './gemini.mjs';
 import { stateDir, writeAtomic } from './store.mjs';
 
@@ -16,6 +16,9 @@ import { stateDir, writeAtomic } from './store.mjs';
 export const claudeRoot = () => join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects');
 export const codexRoot = () => join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'sessions');
 export const grokRoot = () => join(process.env.GROK_HOME ?? join(homedir(), '.grok'), 'sessions');
+/** Grok Build / Cursor host-native ledgers: <GROK_HOME>/agent-host/sessions/<id>/usage.json. */
+export const grokAgentHostRoot = (sessionsRoot = grokRoot()) =>
+  basename(sessionsRoot) === 'sessions' ? join(dirname(sessionsRoot), 'agent-host', 'sessions') : join(sessionsRoot, 'agent-host', 'sessions');
 
 /**
  * Claude Code transcript lines → usage, one per API message.
@@ -219,6 +222,37 @@ function grokLedgers(root, since) {
   return out.map((e) => ({ ...e, sidechain: e.sidechain || parentOf.has(e.session), parent: parentOf.get(e.session) }));
 }
 
+/**
+ * Grok Build ledgers: <root>/<session id>/usage.json. Project comes from meta.json workspacePaths[0].
+ * @param {string} root
+ * @param {number} since
+ */
+function grokAgentHostLedgers(root, since) {
+  if (!existsSync(root)) return [];
+  /** @type {{file:string, session:string, project:string, sidechain:boolean, parent?:string}[]} */
+  const out = [];
+  for (const sess of readdirSync(root, { withFileTypes: true })) {
+    if (!sess.isDirectory()) continue;
+    const dir = join(root, sess.name);
+    const file = join(dir, 'usage.json');
+    if (!existsSync(file) || statSync(file).mtimeMs < since) continue;
+    out.push({ file, session: sess.name, project: agentHostProject(dir), sidechain: summaryKind(dir) === 'subagent' });
+  }
+  return out;
+}
+
+/** @param {string} dir */
+function agentHostProject(dir) {
+  try {
+    const meta = JSON.parse(readFileSync(join(dir, 'meta.json'), 'utf8'));
+    const path = meta?.workspacePaths?.[0];
+    if (typeof path === 'string' && path.trim()) return path;
+  } catch {
+    /* missing or torn meta */
+  }
+  return 'grok-build';
+}
+
 /** @param {string} dir a Grok session directory @returns {string|undefined} */
 function summaryKind(dir) {
   try {
@@ -311,7 +345,11 @@ export async function readUsage(since, roots = {}, activity) {
   // Keep entries for files this run didn't need (another period) while they are recent; drop the rest.
   for (const [f, e] of Object.entries(cache)) if (!next[f] && e.m >= Date.now() - CACHE_KEEP_MS && existsSync(f)) next[f] = e;
   if (dirty || Object.keys(next).length !== Object.keys(cache).length) saveUsageCache(next);
-  for (const { file, session, project, sidechain, parent } of grokLedgers(roots.grok ?? grokRoot(), since)) {
+  const grokSessions = roots.grok ?? grokRoot();
+  for (const { file, session, project, sidechain, parent } of [
+    ...grokLedgers(grokSessions, since),
+    ...grokAgentHostLedgers(grokAgentHostRoot(grokSessions), since),
+  ]) {
     let ledger;
     try {
       ledger = JSON.parse(readFileSync(file, 'utf8'));

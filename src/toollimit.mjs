@@ -11,6 +11,9 @@ import { mcpParts, toolKey } from './toolcheck.mjs';
 export const FAT_AVG = 5_000;
 export const FAT_TOTAL = 200_000; // a tool under 5k a call still counts when its results add up
 export const MIN_CALLS = 3;
+// Live PreToolUse matcher. HubSpot search/query is the only MCP family whose `limit` is a page size.
+export const TOOL_LIMIT_MATCHER =
+  'Read|Grep|mcp__.*[Hh]ub[Ss]pot.*__search_.*|mcp__.*[Hh]ub[Ss]pot.*__query_crm_data|[Hh]ub[Ss]pot__search_.*|[Hh]ub[Ss]pot__query_crm_data';
 
 /**
  * @param {ToolStat|undefined} stat

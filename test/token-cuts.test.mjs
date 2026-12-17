@@ -7,8 +7,9 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { largePrompt, warningStep } from '../src/cold.mjs';
 import { grokPromptHold, setGrokBudget } from '../src/grok.mjs';
+import { install, readSettings } from '../src/install.mjs';
 import { getRunCap, runCapReason, setRunCap } from '../src/subagents.mjs';
-import { readFits, toolLimitDecision } from '../src/toollimit.mjs';
+import { readFits, TOOL_LIMIT_MATCHER, toolLimitDecision } from '../src/toollimit.mjs';
 import { attribute, jobsReport, leanBaseline, leanReport } from '../src/where.mjs';
 
 const tmp = (p) => mkdtempSync(join(tmpdir(), p));
@@ -60,6 +61,34 @@ test.describe('token cuts', { concurrency: 1 }, () => {
     assert.match(toolLimitDecision('Read', { file_path: wide }, readStats).deny, /offset and limit/);
     assert.match(toolLimitDecision('Read', { file_path: join(dir, 'missing.js') }, readStats).deny, /offset and limit/);
     assert.equal(toolLimitDecision('Read', { file_path: join(dir, 'missing.js'), limit: 900 }, readStats).updatedInput.limit, 400);
+  });
+
+  test('the live tool-limit matcher fires for HubSpot search/query and not for other MCP', () => {
+    const re = new RegExp(`^(?:${TOOL_LIMIT_MATCHER})$`);
+    assert.equal(re.test('Read'), true);
+    assert.equal(re.test('Grep'), true);
+    assert.equal(re.test('mcp__claude_ai_HubSpot__search_crm_objects'), true);
+    assert.equal(re.test('mcp__claude_ai_HubSpot__query_crm_data'), true);
+    assert.equal(re.test('hubspot__search_crm_objects'), true);
+    assert.equal(re.test('mcp__user-HubSpot-xai__search_crm_objects'), true);
+    assert.equal(re.test('mcp__claude_ai_HubSpot__manage_crm_objects'), false);
+    assert.equal(re.test('mcp__billing__search'), false);
+    assert.equal(re.test('Bash'), false);
+  });
+
+  test('install --alerts upgrades a Read|Grep tool-limit matcher to include HubSpot', () => {
+    const dir = tmp('lc-cut-match-');
+    const path = join(dir, 'settings.json');
+    writeFileSync(
+      path,
+      JSON.stringify({
+        hooks: {
+          PreToolUse: [{ matcher: 'Read|Grep', hooks: [{ type: 'command', command: '/x/limitcast tool-limit', timeout: 10 }] }],
+        },
+      }),
+    );
+    install({ guard: false, alerts: true, path, codexPath: join(dir, 'codex', 'hooks.json'), self: '/x/limitcast' });
+    assert.match(readSettings(path).hooks.PreToolUse.find((h) => h.hooks[0].command.includes('tool-limit')).matcher, /query_crm_data/);
   });
 
   test('HubSpot search and query pages are capped; other MCP tools are left alone', () => {
