@@ -19,7 +19,7 @@ test('app: builds with the package version and a private build dir, then opens i
   const run = (cmd, args, opts) => {
     calls.push({ cmd, args, env: opts?.env });
     if (cmd === 'pgrep') return { status: 1 };
-    return { status: 0, stdout: 'selftest ok\nInstalled /Users/x/Applications/Limitcast.app (v1 build 2)\n', stderr: '' };
+    return { status: 0, stdout: 'selftest ok\nInstalled ~/Applications/Limitcast.app (v1 build 2)\n', stderr: '' };
   };
   assert.equal(installApp({ platform: 'darwin', run, log: (m) => logs.push(m), error: quiet }), 0);
   const build = calls[0];
@@ -28,7 +28,7 @@ test('app: builds with the package version and a private build dir, then opens i
   assert.match(build.env.LIMITCAST_VERSION, /^\d+\.\d+\.\d+/);
   assert.match(build.env.LIMITCAST_APP_BUILD_DIR, /app-build$/);
   assert.match(build.env.LIMITCAST_APP_DEST, /\/Applications$/);
-  assert.deepEqual(logs, ['Installed /Users/x/Applications/Limitcast.app (v1 build 2)']);
+  assert.deepEqual(logs, ['Installed ~/Applications/Limitcast.app (v1 build 2)']);
   assert.equal(calls.at(-1).cmd, 'open');
 });
 
