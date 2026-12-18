@@ -4,6 +4,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { installApp } from '../src/app.mjs';
 import {
   APPLY_BLOCKED,
   applyBlocked,
@@ -207,6 +208,7 @@ const HELP = `limitcast ${VERSION}: stretch your Claude Code, Codex and Grok pla
                                              run a heavy job once the window has reset
   limitcast results --html [--out FILE]      results, current windows and the burn report as one page
   limitcast panel                            macOS menu bar: a compact summary; Open dashboard expands it
+  limitcast app [--no-open]                  macOS: build and install Limitcast.app (Dock, window, menu bar item, Settings)
   limitcast report [--days N] [--out FILE]   tokens by tool, day, project, model and session
   limitcast report --json|--csv [--days N]   the same as rows for scripts and spreadsheets (--out FILE to save)
   limitcast report --why [--days N] [--src claude|codex|grok]
@@ -1436,6 +1438,8 @@ if (cmd === '_optimize-hook') {
         ].join('\n\n'),
       ),
     );
+} else if (cmd === 'app') {
+  process.exit(installApp({ open: !args.includes('--no-open') }));
 } else if (cmd === 'panel') {
   process.exit(startPanel({ script: fileURLToPath(new URL(import.meta.url)) }));
 } else if (cmd === 'notify') {

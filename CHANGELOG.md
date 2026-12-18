@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.26.0 — 2026-12-18
+
+- `limitcast app` builds Limitcast.app from the sources in the package and installs it to `~/Applications` and `/Applications`, so the npm and Homebrew installs include the Mac app. It needs the Xcode command line tools to compile.
+
 ## 0.25.0 — 2026-12-18
 
 - The menu-bar summary opens on Today instead of Month. `LIMITCAST_MENU_SPAN=today|week|month|year` picks another period.

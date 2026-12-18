@@ -1,6 +1,6 @@
 {
   "name": "limitcast",
-  "version": "0.25.0",
+  "version": "0.26.0",
   "description": "Claude Code usage limits: forecast Codex and Grok too.",
   "type": "module",
   "bin": {
@@ -9,6 +9,9 @@
   "files": [
     "bin",
     "src",
+    "app",
+    "scripts/build-app.sh",
+    "scripts/make-icon.swift",
     "CHANGELOG.md"
   ],
   "engines": {

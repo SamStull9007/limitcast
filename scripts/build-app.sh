@@ -1,13 +1,14 @@
 #!/bin/zsh
 # Build Limitcast.app and install it to ~/Applications and /Applications, as Verbatim does. It does not launch it.
-# The app runs the limitcast command for everything it shows or changes. It is bound to this checkout
-# (LimitcastRepo in Info.plist) until a release installs the command on your PATH.
+# The app runs the limitcast command for everything it shows or changes. Built from a git checkout it is bound to
+# that checkout (LimitcastRepo in Info.plist); built from an installed package it finds limitcast on your PATH.
+# `limitcast app` runs this script with LIMITCAST_APP_BUILD_DIR, LIMITCAST_VERSION and LIMITCAST_APP_DEST set.
 set -euo pipefail
 ROOT="${0:A:h:h}"
 cd "$ROOT"
-VERSION="$(/usr/bin/python3 -c 'import json;print(json.load(open("package.json"))["version"])')"
+VERSION="${LIMITCAST_VERSION:-$(/usr/bin/python3 -c 'import json;print(json.load(open("package.json"))["version"])')}"
 BUILD="$(date +%y%m%d%H%M)"
-DIST="$ROOT/dist"
+DIST="${LIMITCAST_APP_BUILD_DIR:-$ROOT/dist}"
 APP="$DIST/Limitcast.app"
 mkdir -p "$DIST"
 
@@ -23,7 +24,7 @@ echo -n "APPL????" > "$APP/Contents/PkgInfo"
 plist=/usr/libexec/PlistBuddy
 "$plist" -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
 "$plist" -c "Set :CFBundleVersion $BUILD" "$APP/Contents/Info.plist"
-"$plist" -c "Set :LimitcastRepo $ROOT" "$APP/Contents/Info.plist"
+[[ -d "$ROOT/.git" ]] && "$plist" -c "Set :LimitcastRepo $ROOT" "$APP/Contents/Info.plist"
 
 swift "$ROOT/scripts/make-icon.swift" "$DIST/icon-1024.png"
 ICONSET="$DIST/AppIcon.iconset"
@@ -38,7 +39,7 @@ iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 codesign --force --sign - --identifier dev.limitcast.app "$APP"
 codesign --verify --strict "$APP"
 
-for dest in "$HOME/Applications" /Applications; do
+for dest in ${(s/:/)${LIMITCAST_APP_DEST:-$HOME/Applications:/Applications}}; do
   mkdir -p "$dest"
   if rm -rf "$dest/Limitcast.app" 2>/dev/null && cp -R "$APP" "$dest/Limitcast.app"; then
     echo "Installed $dest/Limitcast.app (v$VERSION build $BUILD)"

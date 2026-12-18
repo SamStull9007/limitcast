@@ -52,7 +52,7 @@ Use PowerShell, Command Prompt, or Git Bash. If PowerShell blocks `npm.ps1`, use
 
 ![The Limitcast menu-bar summary, then the dashboard it expands to, then the summary again.](https://limitcast.dev/blog/limitcast-0-24/demo.gif)
 
-`limitcast panel` drops that summary from the macOS menu bar. Open dashboard expands the same window. [The 0.24.0 note](https://limitcast.dev/blog/limitcast-0-24/) explains the estimate: Claude context later calls did not send again. It is not a count of tokens saved.
+`limitcast app` builds and installs a Mac app with a window, a Settings screen and the same summary in the menu bar. `limitcast panel` drops just that summary from the macOS menu bar. Open dashboard expands the same window. [The 0.24.0 note](https://limitcast.dev/blog/limitcast-0-24/) explains the estimate: Claude context later calls did not send again. It is not a count of tokens saved.
 
 ![Example Limitcast status output. Claude’s five-hour window is 71% used and is projected to run out at 16:40, twenty minutes before its reset.](docs/assets/forecast-preview.png)
 
