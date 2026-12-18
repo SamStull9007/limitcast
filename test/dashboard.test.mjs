@@ -504,7 +504,8 @@ test('month over month and year to date use estimated context not re-sent', () =
   );
   assert.match(menu, /Open dashboard/);
   assert.match(menu, /href="dashboard.html"/);
-  assert.match(menu, /id="span-month" checked/);
+  assert.match(menu, /id="span-week" checked/);
+  assert.doesNotMatch(menu, /id="span-month" checked/);
   assert.match(menu, /June is 100 more than the same days in May/);
   assert.match(menu, /<body class="menu">/);
   assert.doesNotMatch(menu, /<script/i);
