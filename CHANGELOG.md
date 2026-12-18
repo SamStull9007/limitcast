@@ -2,8 +2,10 @@
 
 ## Unreleased
 
+## 0.25.0 — 2026-12-18
+
 - The menu-bar summary opens on Today instead of Month. `LIMITCAST_MENU_SPAN=today|week|month|year` picks another period.
-- New: a Mac app, Limitcast.app, with a Dock icon, a dashboard window, an optional menu bar item and a Settings window (notifications, plan, guard holds, refresh, open at login). Build and install it with `scripts/build-app.sh`; it runs the `limitcast` command for everything. Nothing leaves the computer.
+- New: a Mac app, Limitcast.app, with a Dock icon, a dashboard window, an optional menu bar item and a Settings window (notifications, plan, guard holds, refresh, open at login). Build and install it from a git checkout with `scripts/build-app.sh` (the npm and Homebrew installs do not include the app yet); it runs the `limitcast` command for everything. Nothing leaves the computer.
 
 ## 0.24.1 — 2026-12-17
 
