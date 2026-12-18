@@ -504,8 +504,13 @@ test('month over month and year to date use estimated context not re-sent', () =
   );
   assert.match(menu, /Open dashboard/);
   assert.match(menu, /href="dashboard.html"/);
-  assert.match(menu, /id="span-week" checked/);
+  assert.match(menu, /id="span-today" checked/);
   assert.doesNotMatch(menu, /id="span-month" checked/);
+  const model = overviewModel({ now, days: 7, value: watched, totals, start: { first: 40_000, last: 36_000 }, insight, stripBlocks: [], hasReadings: true });
+  assert.match(menuDocument(model, {}, { span: 'month' }), /id="span-month" checked/);
+  assert.doesNotMatch(menuDocument(model, {}, { span: 'month' }), /id="span-today" checked/);
+  assert.match(menuDocument(model, {}, { span: 'nonsense' }), /id="span-today" checked/);
+  assert.equal((menuDocument(model, {}, { span: 'week' }).match(/ checked>/g) ?? []).length, 1);
   assert.match(menu, /June is 100 more than the same days in May/);
   assert.match(menu, /<body class="menu">/);
   assert.doesNotMatch(menu, /<script/i);

@@ -788,7 +788,15 @@ function menuQuota(row, label, cap, missing) {
  * @param {{rows?: {src?:string, win?:string, pct?:number, verdict?:string}[], grokCap?:boolean, grokNote?:string, extra?: ReturnType<typeof parseExtraUsage>, binding?:string|null, sources?: {label:string, tokens:number, share:number}[]}} [windows]
  * @param {{dashboardHref?:string}} [opt]
  */
-export function menuDocument(model, windows = {}, { dashboardHref = 'dashboard.html' } = {}) {
+export const MENU_SPANS = ['today', 'week', 'month', 'year'];
+
+/** The four period radios of the menu summary, with one checked. An unknown name opens on Today. @param {string} [span] */
+function spanInputs(span) {
+  const pick = MENU_SPANS.includes(String(span)) ? span : 'today';
+  return MENU_SPANS.map((s) => `<input class="pick" type="radio" name="span" id="span-${s}"${s === pick ? ' checked' : ''}>`).join('');
+}
+
+export function menuDocument(model, windows = {}, { dashboardHref = 'dashboard.html', span = 'today' } = {}) {
   const href = esc(dashboardHref);
   const open = `<a class="open" href="${href}">Open dashboard</a>`;
   if (!model?.hasReadings)
@@ -842,7 +850,7 @@ export function menuDocument(model, windows = {}, { dashboardHref = 'dashboard.h
     .join('');
   const activity = bars ? `<h2>New tokens</h2>${bars}<p class="fine">Counted from local transcripts. Cached reads are left out.</p>` : '';
   return menuPage(
-    `<div class="menu-scroll"><p class="brand"><span class="logo" aria-hidden="true">L</span>limitcast</p><p class="lead">Claude context that later calls did not send again.</p><p class="banner${hot ? ' hot' : ''}">${esc(windows.binding || 'No window is on pace to run out.')}</p><input class="pick" type="radio" name="span" id="span-today"><input class="pick" type="radio" name="span" id="span-week" checked><input class="pick" type="radio" name="span" id="span-month"><input class="pick" type="radio" name="span" id="span-year"><div class="picks"><label for="span-today">Today</label><label for="span-week">7 days</label><label for="span-month">Month</label><label for="span-year">Year</label></div><section class="span today">${hero('Today', todayValue, todayWhen)}</section><section class="span week">${hero('Last 7 days', fmtBig(weekSum), spanOf(strip, 7))}</section><section class="span month">${hero(pace.month ? monthName(pace.month.from) : 'This month', monthValue, monthWhen, paceSentence(pace))}</section><section class="span year">${hero(pace.ytd ? String(new Date(pace.ytd.from).getFullYear()) : asOf == null ? 'This year' : String(new Date(asOf).getFullYear()), yearValue, yearWhen)}</section>${miniChart(strip)}<p class="fine">Estimate for Claude only, from characters / 4. This is not a causal measurement.</p><h2>Limits</h2>${quotas}${extraLine}${activity}</div>${open}`,
+    `<div class="menu-scroll"><p class="brand"><span class="logo" aria-hidden="true">L</span>limitcast</p><p class="lead">Claude context that later calls did not send again.</p><p class="banner${hot ? ' hot' : ''}">${esc(windows.binding || 'No window is on pace to run out.')}</p>${spanInputs(span)}<div class="picks"><label for="span-today">Today</label><label for="span-week">7 days</label><label for="span-month">Month</label><label for="span-year">Year</label></div><section class="span today">${hero('Today', todayValue, todayWhen)}</section><section class="span week">${hero('Last 7 days', fmtBig(weekSum), spanOf(strip, 7))}</section><section class="span month">${hero(pace.month ? monthName(pace.month.from) : 'This month', monthValue, monthWhen, paceSentence(pace))}</section><section class="span year">${hero(pace.ytd ? String(new Date(pace.ytd.from).getFullYear()) : asOf == null ? 'This year' : String(new Date(asOf).getFullYear()), yearValue, yearWhen)}</section>${miniChart(strip)}<p class="fine">Estimate for Claude only, from characters / 4. This is not a causal measurement.</p><h2>Limits</h2>${quotas}${extraLine}${activity}</div>${open}`,
   );
 }
 

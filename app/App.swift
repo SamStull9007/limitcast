@@ -1,0 +1,409 @@
+import AppKit
+import SwiftUI
+import WebKit
+
+/// The pages are plain local HTML with no script. Links stay inside the app, except web links, which open in the browser.
+final class PageGuard: NSObject, WKNavigationDelegate {
+  enum Role { case main, popover }
+  let role: Role
+  weak var app: AppDelegate?
+  init(role: Role) { self.role = role }
+
+  func webView(
+    _ webView: WKWebView,
+    decidePolicyFor navigationAction: WKNavigationAction,
+    decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
+  ) {
+    guard let url = navigationAction.request.url else { return decisionHandler(.cancel) }
+    let clicked = navigationAction.navigationType == .linkActivated
+    if url.isFileURL {
+      let name = url.lastPathComponent
+      if clicked, role == .popover, name == "dashboard.html" { app?.showMain(); return decisionHandler(.cancel) }
+      if clicked, role == .main, name == "menu.html" { app?.showSummary(); return decisionHandler(.cancel) }
+      return decisionHandler(.allow)
+    }
+    if url.scheme == "about" { return decisionHandler(.allow) }
+    if clicked, url.scheme?.hasPrefix("http") == true { NSWorkspace.shared.open(url) }
+    decisionHandler(.cancel)
+  }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
+  let defaults = UserDefaults.standard
+  let model = SettingsModel.shared
+  let mainGuard = PageGuard(role: .main)
+  let popGuard = PageGuard(role: .popover)
+  var window: NSWindow!
+  var mainWeb: WKWebView!
+  var popoverWeb: WKWebView!
+  let popover = NSPopover()
+  var statusItem: NSStatusItem?
+  var settingsWindow: NSWindow?
+  var timer: Timer?
+  var refreshing = false
+  var lastRefresh = Date.distantPast
+  var cliCache: CLI?
+
+  var dashboardURL: URL { stateDirURL().appendingPathComponent("dashboard.html") }
+  var menuURL: URL { stateDirURL().appendingPathComponent("menu.html") }
+
+  func applicationDidFinishLaunching(_ notification: Notification) {
+    defaults.register(defaults: ["showMenuBar": true, "showDock": true, "menuSpan": MenuSpan.today.rawValue, "days": 7, "refreshMinutes": 5, "cliPath": ""])
+    mainGuard.app = self
+    popGuard.app = self
+    model.cliProvider = { [unowned self] in self.cli() }
+    model.onPrefsChanged = { [unowned self] in self.applyPrefs() }
+    buildMenu()
+    buildMainWindow()
+    buildPopover()
+    applyPrefs()
+    loadDashboard()
+    loadMenu()
+    showMain()
+    refresh(reloadMain: true, announce: false)
+    testHooks()
+  }
+
+  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+    showMain()
+    return true
+  }
+
+  func applicationDidBecomeActive(_ notification: Notification) {
+    if Date().timeIntervalSince(lastRefresh) > 300 { refresh(reloadMain: true, announce: false) }
+  }
+
+  // MARK: command line
+
+  func cli() -> CLI? {
+    if let cliCache { return cliCache }
+    let repo = Bundle.main.object(forInfoDictionaryKey: "LimitcastRepo") as? String
+    cliCache = CLI.find(override: defaults.string(forKey: "cliPath"), repo: repo)
+    return cliCache
+  }
+
+  // MARK: preferences
+
+  func applyPrefs() {
+    cliCache = nil
+    var dock = defaults.bool(forKey: "showDock")
+    let bar = defaults.bool(forKey: "showMenuBar")
+    if !dock && !bar {
+      // With neither, there would be no way back in.
+      dock = true
+      defaults.set(true, forKey: "showDock")
+    }
+    NSApp.setActivationPolicy(dock ? .regular : .accessory)
+    if bar { installStatusItem() } else { removeStatusItem() }
+    timer?.invalidate()
+    timer = nil
+    let minutes = defaults.integer(forKey: "refreshMinutes")
+    if minutes > 0 {
+      timer = Timer.scheduledTimer(withTimeInterval: Double(minutes) * 60, repeats: true) { [weak self] _ in
+        MainActor.assumeIsolated {
+          guard let self else { return }
+          // Reloading the open dashboard would send you back to Overview, so only reload it when you are not looking.
+          self.refresh(reloadMain: !(self.window.isVisible && NSApp.isActive), announce: false)
+        }
+      }
+    }
+    if dock { NSApp.activate() }
+  }
+
+  // MARK: windows
+
+  func buildMainWindow() {
+    let config = WKWebViewConfiguration()
+    config.defaultWebpagePreferences.allowsContentJavaScript = false
+    mainWeb = WKWebView(frame: .zero, configuration: config)
+    mainWeb.navigationDelegate = mainGuard
+    mainWeb.setValue(false, forKey: "drawsBackground")
+    window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 1180, height: 780),
+      styleMask: [.titled, .closable, .miniaturizable, .resizable],
+      backing: .buffered,
+      defer: false
+    )
+    window.title = "Limitcast"
+    window.minSize = NSSize(width: 760, height: 520)
+    window.isReleasedWhenClosed = false
+    window.backgroundColor = NSColor(srgbRed: 16 / 255, green: 18 / 255, blue: 20 / 255, alpha: 1)
+    window.center()
+    window.setFrameAutosaveName("LimitcastMain")
+    let toolbar = NSToolbar(identifier: "main")
+    toolbar.delegate = self
+    toolbar.displayMode = .iconOnly
+    window.toolbar = toolbar
+    window.toolbarStyle = .unified
+    window.contentView = mainWeb
+  }
+
+  func buildPopover() {
+    let config = WKWebViewConfiguration()
+    config.defaultWebpagePreferences.allowsContentJavaScript = false
+    popoverWeb = WKWebView(frame: NSRect(x: 0, y: 0, width: 400, height: 680), configuration: config)
+    popoverWeb.navigationDelegate = popGuard
+    popoverWeb.setValue(false, forKey: "drawsBackground")
+    let controller = NSViewController()
+    controller.view = popoverWeb
+    popover.contentViewController = controller
+    popover.contentSize = NSSize(width: 400, height: 680)
+    popover.behavior = .transient
+    popover.appearance = NSAppearance(named: .darkAqua)
+  }
+
+  func showMain() {
+    popover.performClose(nil)
+    if window.isMiniaturized { window.deminiaturize(nil) }
+    window.makeKeyAndOrderFront(nil)
+    NSApp.activate()
+  }
+
+  @objc func showSummary() {
+    loadMenu()
+    if let button = statusItem?.button, button.window != nil {
+      popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+    } else if let content = window.contentView {
+      popover.show(relativeTo: NSRect(x: content.bounds.maxX - 40, y: content.bounds.maxY - 4, width: 1, height: 1), of: content, preferredEdge: .minY)
+    }
+    NSApp.activate()
+    refresh(reloadMain: false, announce: false)
+  }
+
+  @objc func showSettings() {
+    popover.performClose(nil)
+    if settingsWindow == nil {
+      let controller = NSHostingController(rootView: SettingsView(model: model))
+      let panel = NSWindow(contentViewController: controller)
+      panel.title = "Limitcast Settings"
+      panel.styleMask = [.titled, .closable]
+      panel.isReleasedWhenClosed = false
+      panel.center()
+      panel.setFrameAutosaveName("LimitcastSettings")
+      settingsWindow = panel
+    }
+    model.reload()
+    settingsWindow?.makeKeyAndOrderFront(nil)
+    NSApp.activate()
+  }
+
+  // MARK: menu bar item
+
+  func installStatusItem() {
+    if statusItem != nil { return }
+    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    item.button?.attributedTitle = NSAttributedString(string: "L", attributes: [
+      .font: NSFont.systemFont(ofSize: 13, weight: .bold),
+      .foregroundColor: NSColor(srgbRed: 173 / 255, green: 242 / 255, blue: 107 / 255, alpha: 1),
+    ])
+    item.button?.toolTip = "Limitcast"
+    item.button?.target = self
+    item.button?.action = #selector(statusClick)
+    item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+    statusItem = item
+  }
+
+  func removeStatusItem() {
+    popover.performClose(nil)
+    if let item = statusItem { NSStatusBar.system.removeStatusItem(item) }
+    statusItem = nil
+  }
+
+  @objc func statusClick() {
+    if NSApp.currentEvent?.type == .rightMouseUp {
+      let menu = NSMenu()
+      menu.addItem(withTitle: "Open Limitcast", action: #selector(openMain), keyEquivalent: "").target = self
+      menu.addItem(withTitle: "Refresh", action: #selector(refreshAction), keyEquivalent: "").target = self
+      menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: "").target = self
+      menu.addItem(.separator())
+      menu.addItem(withTitle: "Quit Limitcast", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+      statusItem?.menu = menu
+      statusItem?.button?.performClick(nil)
+      statusItem?.menu = nil
+      return
+    }
+    if popover.isShown { popover.performClose(nil) } else { showSummary() }
+  }
+
+  // MARK: pages
+
+  func fileExists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
+
+  func load(_ web: WKWebView, _ url: URL) {
+    web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+  }
+
+  func loadDashboard() {
+    if fileExists(dashboardURL) { load(mainWeb, dashboardURL) } else { showMessage("Reading this computer…") }
+  }
+
+  func loadMenu() {
+    if fileExists(menuURL) { load(popoverWeb, menuURL) }
+  }
+
+  func showMessage(_ text: String) {
+    let page = "<body style='margin:0;display:grid;place-items:center;height:100vh;background:#101214;color:#edf1f4;font:15px -apple-system,sans-serif'><p style='max-width:30em;text-align:center;line-height:1.5'>\(text)</p>"
+    mainWeb.loadHTMLString(page, baseURL: nil)
+  }
+
+  // MARK: refresh
+
+  @objc func refreshAction() { refresh(reloadMain: true, announce: true) }
+
+  /// Ask the CLI to rewrite the pages, then show them. `announce`: tell the user if it failed.
+  func refresh(reloadMain: Bool, announce: Bool) {
+    if refreshing { return }
+    guard let cli = cli() else {
+      if !fileExists(dashboardURL) {
+        showMessage("Limitcast could not find the <b>limitcast</b> command.<br>Install it with <code>npm install -g limitcast</code>, or choose it under Settings → Advanced.")
+      }
+      return
+    }
+    refreshing = true
+    window.subtitle = "Refreshing…"
+    let days = max(1, defaults.integer(forKey: "days"))
+    let span = defaults.string(forKey: "menuSpan") ?? MenuSpan.today.rawValue
+    DispatchQueue.global(qos: .userInitiated).async {
+      let result = cli.run(["results", "--html", "--no-open", "--days", "\(days)"], env: ["LIMITCAST_MENU_SPAN": span])
+      DispatchQueue.main.async {
+        MainActor.assumeIsolated {
+          self.refreshing = false
+          if result.status == 0 {
+            self.lastRefresh = Date()
+            let formatter = DateFormatter()
+            formatter.timeStyle = .short
+            self.window.subtitle = "Updated " + formatter.string(from: self.lastRefresh)
+            self.loadMenu()
+            if reloadMain { self.loadDashboard() }
+          } else {
+            self.window.subtitle = "Could not refresh"
+            if announce {
+              let alert = NSAlert()
+              alert.messageText = "Limitcast could not refresh"
+              alert.informativeText = String(result.output.prefix(500))
+              alert.runModal()
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // MARK: menus and toolbar
+
+  @objc func openMain() { showMain() }
+
+  @objc func openInBrowser() {
+    if fileExists(dashboardURL) { NSWorkspace.shared.open(dashboardURL) }
+  }
+
+  @objc func openDataFolder() { NSWorkspace.shared.open(stateDirURL()) }
+
+  @objc func openSite() { NSWorkspace.shared.open(URL(string: "https://limitcast.dev")!) }
+
+  func buildMenu() {
+    let main = NSMenu()
+    func submenu(_ title: String, _ build: (NSMenu) -> Void) {
+      let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+      let menu = NSMenu(title: title)
+      build(menu)
+      item.submenu = menu
+      main.addItem(item)
+    }
+    func add(_ menu: NSMenu, _ title: String, _ action: Selector, _ key: String = "", target: AnyObject? = nil, mods: NSEvent.ModifierFlags = .command) {
+      let item = menu.addItem(withTitle: title, action: action, keyEquivalent: key)
+      item.keyEquivalentModifierMask = mods
+      item.target = target
+    }
+    submenu("Limitcast") { menu in
+      add(menu, "About Limitcast", #selector(NSApplication.orderFrontStandardAboutPanel(_:)))
+      menu.addItem(.separator())
+      add(menu, "Settings…", #selector(showSettings), ",", target: self)
+      menu.addItem(.separator())
+      add(menu, "Hide Limitcast", #selector(NSApplication.hide(_:)), "h")
+      add(menu, "Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", mods: [.command, .option])
+      menu.addItem(.separator())
+      add(menu, "Quit Limitcast", #selector(NSApplication.terminate(_:)), "q")
+    }
+    submenu("File") { menu in
+      add(menu, "Refresh", #selector(refreshAction), "r", target: self)
+      add(menu, "Show Menu Summary", #selector(showSummary), "m", target: self, mods: [.command, .shift])
+      menu.addItem(.separator())
+      add(menu, "Open Dashboard in Browser", #selector(openInBrowser), "", target: self)
+      add(menu, "Open the Data Folder", #selector(openDataFolder), "", target: self)
+      menu.addItem(.separator())
+      add(menu, "Close Window", #selector(NSWindow.performClose(_:)), "w")
+    }
+    submenu("Window") { menu in
+      add(menu, "Minimize", #selector(NSWindow.performMiniaturize(_:)), "m")
+      add(menu, "Zoom", #selector(NSWindow.performZoom(_:)))
+      menu.addItem(.separator())
+      add(menu, "Limitcast", #selector(openMain), "0", target: self)
+      NSApp.windowsMenu = menu
+    }
+    submenu("Help") { menu in
+      add(menu, "Limitcast on the Web", #selector(openSite), "", target: self)
+    }
+    NSApp.mainMenu = main
+  }
+
+  func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+    [.init("refresh"), .flexibleSpace, .init("settings")]
+  }
+
+  func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+    toolbarDefaultItemIdentifiers(toolbar)
+  }
+
+  func toolbar(
+    _ toolbar: NSToolbar,
+    itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier,
+    willBeInsertedIntoToolbar flag: Bool
+  ) -> NSToolbarItem? {
+    let item = NSToolbarItem(itemIdentifier: itemIdentifier)
+    item.target = self
+    switch itemIdentifier.rawValue {
+    case "refresh":
+      item.label = "Refresh"
+      item.toolTip = "Read this computer again (⌘R)"
+      item.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: "Refresh")
+      item.action = #selector(refreshAction)
+    case "settings":
+      item.label = "Settings"
+      item.toolTip = "Settings (⌘,)"
+      item.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: "Settings")
+      item.action = #selector(showSettings)
+    default:
+      return nil
+    }
+    return item
+  }
+
+  // MARK: test hooks
+
+  /// Environment switches the build script and I use to look at the windows without clicking.
+  func testHooks() {
+    let env = ProcessInfo.processInfo.environment
+    guard let file = env["LIMITCAST_APP_WINDOWS"] else { return }
+    if env["LIMITCAST_APP_SETTINGS"] == "1" { showSettings() }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+      MainActor.assumeIsolated {
+        if env["LIMITCAST_APP_POPOVER"] == "1" { self.showSummary() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+          MainActor.assumeIsolated {
+            var lines = ["main=\(self.window.windowNumber)"]
+            if let number = self.settingsWindow?.windowNumber { lines.append("settings=\(number)") }
+            if let number = self.popover.contentViewController?.view.window?.windowNumber, self.popover.isShown { lines.append("popover=\(number)") }
+            try? lines.joined(separator: "\n").write(toFile: file, atomically: true, encoding: .utf8)
+          }
+        }
+      }
+    }
+    if let seconds = env["LIMITCAST_APP_EXIT_AFTER"].flatMap(Double.init) {
+      DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { NSApp.terminate(nil) }
+    }
+  }
+}

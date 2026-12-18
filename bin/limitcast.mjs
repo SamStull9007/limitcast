@@ -1401,7 +1401,7 @@ if (cmd === '_optimize-hook') {
         try {
           mkdirSync(dirname(out), { recursive: true });
           writeAtomic(out, page);
-          const menu = menuDocument(model, windowOpt, { dashboardHref: basename(out) });
+          const menu = menuDocument(model, windowOpt, { dashboardHref: basename(out), span: process.env.LIMITCAST_MENU_SPAN });
           if (dashboardPageComplete(menu)) writeAtomic(join(dirname(out), 'menu.html'), menu);
           console.log(`Wrote ${out}`);
         } catch (error) {

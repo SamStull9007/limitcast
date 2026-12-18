@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The menu-bar summary opens on Today instead of Month. `LIMITCAST_MENU_SPAN=today|week|month|year` picks another period.
+- New: a Mac app, Limitcast.app, with a Dock icon, a dashboard window, an optional menu bar item and a Settings window (notifications, plan, guard holds, refresh, open at login). Build and install it with `scripts/build-app.sh`; it runs the `limitcast` command for everything. Nothing leaves the computer.
+
 ## 0.24.1 — 2026-12-17
 
 - The fat-tool PreToolUse matcher now includes HubSpot search and query tools, so the page-100 cap from 0.23.0 actually runs. `limitcast install --alerts` or `doctor --fix` updates an existing `Read|Grep` matcher. Every other MCP tool is still left untouched.
