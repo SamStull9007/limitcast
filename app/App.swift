@@ -52,12 +52,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
   var refreshing = false
   var lastRefresh = Date.distantPast
   var cliCache: CLI?
+  var statusTimer: Timer?
+  var readings: [Reading] = []
+  var pollingStatus = false
 
   var dashboardURL: URL { stateDirURL().appendingPathComponent("dashboard.html") }
   var menuURL: URL { stateDirURL().appendingPathComponent("menu.html") }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
-    defaults.register(defaults: ["showMenuBar": true, "showDock": true, "openWindow": true, "zoom": 1.0, "menuSpan": MenuSpan.today.rawValue, "days": 7, "refreshMinutes": 5, "cliPath": ""])
+    defaults.register(defaults: ["showMenuBar": true, "showDock": true, "openWindow": true, "menuMetric": MenuMetric.worst.rawValue, "zoom": 1.0, "menuSpan": MenuSpan.today.rawValue, "days": 7, "refreshMinutes": 5, "cliPath": ""])
     mainGuard.app = self
     popGuard.app = self
     model.cliProvider = { [unowned self] in self.cli() }
@@ -108,6 +111,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
     }
     NSApp.setActivationPolicy(dock ? .regular : .accessory)
     if bar { installStatusItem() } else { removeStatusItem() }
+    statusTimer?.invalidate()
+    statusTimer = nil
+    if bar, menuMetric() != .off {
+      statusTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+        MainActor.assumeIsolated { self?.pollStatus() }
+      }
+      pollStatus()
+    }
+    renderStatusTitle()
     timer?.invalidate()
     timer = nil
     let minutes = defaults.integer(forKey: "refreshMinutes")
@@ -224,15 +236,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
   func installStatusItem() {
     if statusItem != nil { return }
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    item.button?.attributedTitle = NSAttributedString(string: "L", attributes: [
-      .font: NSFont.systemFont(ofSize: 13, weight: .bold),
-      .foregroundColor: NSColor(srgbRed: 173 / 255, green: 242 / 255, blue: 107 / 255, alpha: 1),
-    ])
-    item.button?.toolTip = "Limitcast"
     item.button?.target = self
     item.button?.action = #selector(statusClick)
     item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
     statusItem = item
+    renderStatusTitle()
+  }
+
+  func menuMetric() -> MenuMetric { MenuMetric(rawValue: defaults.string(forKey: "menuMetric") ?? "") ?? .worst }
+
+  /// The L, and next to it the live percent chosen in Settings, in amber or red when a window is at risk.
+  func renderStatusTitle() {
+    guard let item = statusItem, let button = item.button else { return }
+    let title = NSMutableAttributedString(string: "L", attributes: [
+      .font: NSFont.systemFont(ofSize: 13, weight: .bold),
+      .foregroundColor: NSColor(srgbRed: 173 / 255, green: 242 / 255, blue: 107 / 255, alpha: 1),
+    ])
+    if let shown = menuBarText(readings, menuMetric()) {
+      let color: NSColor = severity(shown.verdict) >= 3 ? .systemRed : severity(shown.verdict) >= 1 ? .systemOrange : .labelColor
+      title.append(NSAttributedString(string: " " + shown.text, attributes: [
+        .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium), .foregroundColor: color,
+      ]))
+      item.length = NSStatusItem.variableLength
+    } else {
+      item.length = NSStatusItem.squareLength
+    }
+    button.attributedTitle = title
+    button.toolTip = readingsTooltip(readings)
+  }
+
+  /// Read the current percentages. Cheap (a fifth of a second), so it runs every minute, apart from the full refresh.
+  func pollStatus() {
+    guard statusItem != nil, menuMetric() != .off, !pollingStatus, let cli = cli() else { return }
+    pollingStatus = true
+    DispatchQueue.global(qos: .utility).async {
+      let result = cli.run(["status", "--json"], timeout: 20)
+      DispatchQueue.main.async {
+        MainActor.assumeIsolated {
+          self.pollingStatus = false
+          if result.status == 0 { self.readings = parseStatus(Data(result.output.utf8)) }
+          self.renderStatusTitle()
+        }
+      }
+    }
   }
 
   func removeStatusItem() {
@@ -325,6 +371,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
           self.refreshing = false
           if result.status == 0 {
             self.lastRefresh = Date()
+            self.pollStatus()
             let formatter = DateFormatter()
             formatter.timeStyle = .short
             self.window.subtitle = "Updated " + formatter.string(from: self.lastRefresh)
@@ -466,10 +513,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
             if let number = self.popover.contentViewController?.view.window?.windowNumber, self.popover.isShown { lines.append("popover=\(number)") }
             if let button = self.statusItem?.button {
               let frame = button.window?.frame ?? .zero
-              lines.append("statusitem=\(Int(frame.origin.x)),\(Int(frame.origin.y)),\(Int(frame.width)),\(Int(frame.height)) visible=\(button.window?.isVisible ?? false) screens=\(NSScreen.screens.map { Int($0.frame.maxX) })")
-              if let out = env["LIMITCAST_APP_ICON_OUT"], let rep = button.bitmapImageRepForCachingDisplay(in: button.bounds) {
-                button.cacheDisplay(in: button.bounds, to: rep)
-                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+              lines.append("statusitem=\(Int(frame.origin.x)),\(Int(frame.origin.y)),\(Int(frame.width)),\(Int(frame.height)) visible=\(self.statusItemVisible) screens=\(NSScreen.screens.map { Int($0.frame.maxX) })")
+              lines.append("statustitle=\(button.attributedTitle.string)")
+              lines.append("tooltip=\((button.toolTip ?? "").replacingOccurrences(of: "\n", with: " | "))")
+              // The menu bar slot may be collapsed, so draw the same title on a stand-in bar instead of reading the slot.
+              if let out = env["LIMITCAST_APP_ICON_OUT"] {
+                let text = button.attributedTitle
+                let size = NSSize(width: ceil(text.size().width) + 28, height: 24)
+                let image = NSImage(size: size)
+                image.lockFocus()
+                NSColor(srgbRed: 0.36, green: 0.30, blue: 0.62, alpha: 1).setFill()
+                NSRect(origin: .zero, size: size).fill()
+                text.draw(at: NSPoint(x: 14, y: (size.height - text.size().height) / 2))
+                image.unlockFocus()
+                if let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
+                  try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+                }
               }
             } else {
               lines.append("statusitem=none")

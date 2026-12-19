@@ -188,6 +188,72 @@ enum MenuSpan: String, CaseIterable, Identifiable {
   }
 }
 
+/// One window from `limitcast status --json`.
+struct Reading: Equatable {
+  var src: String
+  var win: String
+  var pct: Double
+  var verdict: String
+
+  var name: String { "\(src.prefix(1).uppercased() + src.dropFirst()) \(win == "7d" ? "week" : win)" }
+}
+
+/// The JSON the command prints. Anything it writes around the array (a notice on stderr) is ignored.
+func parseStatus(_ data: Data) -> [Reading] {
+  let text = String(decoding: data, as: UTF8.self)
+  guard let open = text.firstIndex(of: "["), let close = text.lastIndex(of: "]"), open < close,
+    let rows = (try? JSONSerialization.jsonObject(with: Data(text[open...close].utf8))) as? [[String: Any]]
+  else { return [] }
+  return rows.compactMap { row in
+    guard let src = row["src"] as? String, let win = row["win"] as? String, let pct = (row["pct"] as? NSNumber)?.doubleValue else { return nil }
+    return Reading(src: src, win: win, pct: pct, verdict: row["verdict"] as? String ?? "OK")
+  }
+}
+
+/// What the menu bar item shows after the L.
+enum MenuMetric: String, CaseIterable, Identifiable {
+  case worst, claude5h, claude7d, both, off
+  var id: String { rawValue }
+  var label: String {
+    switch self {
+    case .worst: return "Most used window"
+    case .claude5h: return "Claude 5-hour"
+    case .claude7d: return "Claude week"
+    case .both: return "Claude 5-hour · week"
+    case .off: return "Just the L"
+    }
+  }
+}
+
+func severity(_ verdict: String) -> Int {
+  switch verdict {
+  case "HIT": return 3
+  case "AT_RISK": return 2
+  case "NEAR": return 1
+  default: return 0
+  }
+}
+
+/// The text for the menu bar and how worried to look (the highest severity of what it shows). Nil shows only the L.
+func menuBarText(_ readings: [Reading], _ metric: MenuMetric) -> (text: String, verdict: String)? {
+  func percent(_ r: Reading) -> String { "\(Int(r.pct.rounded()))%" }
+  func claude(_ win: String) -> Reading? { readings.first { $0.src == "claude" && $0.win == win } }
+  let shown: [Reading]
+  switch metric {
+  case .off: return nil
+  case .worst: shown = readings.max { $0.pct < $1.pct }.map { [$0] } ?? []
+  case .claude5h: shown = [claude("5h")].compactMap { $0 }
+  case .claude7d: shown = [claude("7d")].compactMap { $0 }
+  case .both: shown = [claude("5h"), claude("7d")].compactMap { $0 }
+  }
+  guard !shown.isEmpty else { return nil }
+  return (shown.map(percent).joined(separator: " · "), shown.max { severity($0.verdict) < severity($1.verdict) }?.verdict ?? "OK")
+}
+
+func readingsTooltip(_ readings: [Reading]) -> String {
+  readings.isEmpty ? "Limitcast" : "Limitcast\n" + readings.map { "\($0.name) \(Int($0.pct.rounded()))%" }.joined(separator: "\n")
+}
+
 func runSelfTest() -> Bool {
   var failures: [String] = []
   func check(_ ok: Bool, _ what: String) { if !ok { failures.append(what) } }
@@ -212,6 +278,16 @@ func runSelfTest() -> Bool {
   check(Cmd.grokCap("7d", 300) == ["budget", "grok", "7d", "300"] && Cmd.grokCap("5h", nil) == ["budget", "grok", "off"], "grok cap commands")
   check(Cmd.plan(nil) == ["plan", "set", "off"] && Cmd.channel("ntfy", "t") == ["notify", "ntfy", "t"], "plan and channel commands")
   selfTestCLI(check)
+  let sampleRows = #"npm notice hello\n[{"src":"codex","win":"7d","pct":43.4,"verdict":"OK"},{"src":"claude","win":"5h","pct":8,"verdict":"OK"},{"src":"claude","win":"7d","pct":91.6,"verdict":"AT_RISK"},{"src":"bad"}]\ntrailing"#
+  let rows = parseStatus(Data(sampleRows.utf8))
+  check(rows.count == 3 && rows[2].name == "Claude week" && rows[1].name == "Claude 5h", "status rows parse around noise")
+  check(parseStatus(Data("nothing".utf8)).isEmpty && parseStatus(Data("[".utf8)).isEmpty, "no status rows")
+  check(menuBarText(rows, .worst)?.text == "92%" && menuBarText(rows, .worst)?.verdict == "AT_RISK", "most used window")
+  check(menuBarText(rows, .claude5h)?.text == "8%" && menuBarText(rows, .claude7d)?.text == "92%", "one claude window")
+  check(menuBarText(rows, .both)?.text == "8% · 92%" && menuBarText(rows, .both)?.verdict == "AT_RISK", "both claude windows, worst verdict")
+  check(menuBarText(rows, .off) == nil && menuBarText([], .worst) == nil && menuBarText([rows[0]], .claude5h) == nil, "nothing to show")
+  check(readingsTooltip(rows).hasPrefix("Limitcast\nCodex week 43%"), "tooltip lists the windows")
+  check(MenuMetric.allCases.map(\.rawValue).contains("worst"), "metric names")
   let home = URL(fileURLWithPath: "/h")
   check(stateDirURL(env: [:], home: home).path == "/h/.local/state/limitcast", "default state dir")
   check(stateDirURL(env: ["XDG_STATE_HOME": "/x"], home: home).path == "/x/limitcast", "XDG state dir")

@@ -115,6 +115,7 @@ struct SettingsView: View {
   @AppStorage("days") private var days = 7
   @AppStorage("refreshMinutes") private var refreshMinutes = 5
   @AppStorage("openWindow") private var openWindow = true
+  @AppStorage("menuMetric") private var menuMetric = MenuMetric.worst.rawValue
   @AppStorage("cliPath") private var cliPath = ""
   @State private var tab = ProcessInfo.processInfo.environment["LIMITCAST_APP_TAB"] ?? "general"
   @State private var ntfyDraft = ""
@@ -141,6 +142,7 @@ struct SettingsView: View {
     .onChange(of: showDock) { _, _ in model.onPrefsChanged() }
     .onChange(of: refreshMinutes) { _, _ in model.onPrefsChanged() }
     .onChange(of: menuSpan) { _, _ in model.onPrefsChanged() }
+    .onChange(of: menuMetric) { _, _ in model.onPrefsChanged() }
     .onChange(of: days) { _, _ in model.onPrefsChanged() }
   }
 
@@ -153,6 +155,9 @@ struct SettingsView: View {
         Picker("Dashboard shows", selection: $days) {
           ForEach([7, 14, 30], id: \.self) { Text("Last \($0) days").tag($0) }
         }
+        Picker("Menu bar shows", selection: $menuMetric) {
+          ForEach(MenuMetric.allCases) { Text($0.label).tag($0.rawValue) }
+        }
         Picker("Refresh", selection: $refreshMinutes) {
           Text("Only when I ask").tag(0)
           ForEach([1, 5, 15, 30], id: \.self) { Text("Every \($0) min").tag($0) }
@@ -160,7 +165,7 @@ struct SettingsView: View {
       } header: {
         Text("Dashboard")
       } footer: {
-        Text("The compact summary in the menu bar opens on this period. Nothing is sent anywhere.")
+        Text("The compact summary opens on this period. The menu bar shows the live percent next to the L, updated every minute. Nothing is sent anywhere.")
       }
       Section("App") {
         Toggle("Show in the menu bar", isOn: $showMenuBar).disabled(!showDock && showMenuBar)
