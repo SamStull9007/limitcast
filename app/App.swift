@@ -7,7 +7,15 @@ final class PageGuard: NSObject, WKNavigationDelegate {
   enum Role { case main, popover }
   let role: Role
   weak var app: AppDelegate?
+  /// Script that puts the page back as it was before a reload: which pane is open and how far it is scrolled.
+  var restore: String?
   init(role: Role) { self.role = role }
+
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    guard let script = restore else { return }
+    restore = nil
+    webView.evaluateJavaScript(script)
+  }
 
   func webView(
     _ webView: WKWebView,
@@ -49,7 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
   var menuURL: URL { stateDirURL().appendingPathComponent("menu.html") }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
-    defaults.register(defaults: ["showMenuBar": true, "showDock": true, "menuSpan": MenuSpan.today.rawValue, "days": 7, "refreshMinutes": 5, "cliPath": ""])
+    defaults.register(defaults: ["showMenuBar": true, "showDock": true, "openWindow": true, "zoom": 1.0, "menuSpan": MenuSpan.today.rawValue, "days": 7, "refreshMinutes": 5, "cliPath": ""])
     mainGuard.app = self
     popGuard.app = self
     model.cliProvider = { [unowned self] in self.cli() }
@@ -60,7 +68,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
     applyPrefs()
     loadDashboard()
     loadMenu()
-    showMain()
+    // With the window turned off at launch there must still be a way in: the Dock or the menu bar item.
+    if defaults.bool(forKey: "openWindow") { showMain() }
     refresh(reloadMain: true, announce: false)
     testHooks()
   }
@@ -105,8 +114,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
       timer = Timer.scheduledTimer(withTimeInterval: Double(minutes) * 60, repeats: true) { [weak self] _ in
         MainActor.assumeIsolated {
           guard let self else { return }
-          // Reloading the open dashboard would send you back to Overview, so only reload it when you are not looking.
-          self.refresh(reloadMain: !(self.window.isVisible && NSApp.isActive), announce: false)
+          // Nobody is looking at the window or the summary: skip the work. Opening either one refreshes.
+          guard self.window.isVisible || self.popover.isShown else { return }
+          self.refresh(reloadMain: true, announce: false)
         }
       }
     }
@@ -121,6 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
     mainWeb = WKWebView(frame: .zero, configuration: config)
     mainWeb.navigationDelegate = mainGuard
     mainWeb.setValue(false, forKey: "drawsBackground")
+    mainWeb.pageZoom = CGFloat(max(0.5, min(3.0, defaults.double(forKey: "zoom"))))
     window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 1180, height: 780),
       styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -128,6 +139,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
       defer: false
     )
     window.title = "Limitcast"
+    // The dashboard is always dark, so the title bar and toolbar are too, whatever the Mac is set to.
+    window.appearance = NSAppearance(named: .darkAqua)
     window.minSize = NSSize(width: 760, height: 520)
     window.isReleasedWhenClosed = false
     window.backgroundColor = NSColor(srgbRed: 16 / 255, green: 18 / 255, blue: 20 / 255, alpha: 1)
@@ -163,7 +176,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
   }
 
   @objc func showSummary() {
-    loadMenu()
+    loadMenu()  // opens on the period chosen in Settings, not wherever it was last left
     if let button = statusItem?.button, button.window != nil {
       popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     } else if let content = window.contentView {
@@ -179,10 +192,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
       let controller = NSHostingController(rootView: SettingsView(model: model))
       let panel = NSWindow(contentViewController: controller)
       panel.title = "Limitcast Settings"
-      panel.styleMask = [.titled, .closable]
+      panel.styleMask = [.titled, .closable, .resizable]
       panel.isReleasedWhenClosed = false
+      let room = (NSScreen.main?.visibleFrame.height ?? 800) - 80
+      panel.setContentSize(NSSize(width: 560, height: min(720, room)))
       panel.center()
-      panel.setFrameAutosaveName("LimitcastSettings")
+      panel.setFrameAutosaveName("LimitcastSettings3")
       settingsWindow = panel
     }
     model.reload()
@@ -236,12 +251,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
     web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
   }
 
-  func loadDashboard() {
-    if fileExists(dashboardURL) { load(mainWeb, dashboardURL) } else { showMessage("Reading this computer…") }
+  /// Read the page again from disk without losing your place. The pages have no script of their own, so the app asks
+  /// the page which radio buttons are checked and how far it is scrolled, loads the new file, then puts that back.
+  func reload(_ web: WKWebView, _ url: URL, guard pageGuard: PageGuard) {
+    let capture = """
+    (() => { const all = [...document.querySelectorAll('*')];
+      return JSON.stringify({ c: [...document.querySelectorAll('input:checked')].map(i => i.id).filter(Boolean),
+        y: window.scrollY, s: all.map((e, i) => [i, e.scrollTop]).filter(p => p[1] > 0) }); })()
+    """
+    web.evaluateJavaScript(capture) { [weak self] result, _ in
+      if let text = result as? String, text.contains("\"c\":[") {
+        pageGuard.restore = """
+        (() => { const st = \(text); const all = [...document.querySelectorAll('*')];
+          st.c.forEach(id => { const e = document.getElementById(id); if (e) e.checked = true; });
+          window.scrollTo(0, st.y); st.s.forEach(p => { if (all[p[0]]) all[p[0]].scrollTop = p[1]; }); })()
+        """
+      }
+      MainActor.assumeIsolated { self?.load(web, url) }
+    }
   }
 
-  func loadMenu() {
-    if fileExists(menuURL) { load(popoverWeb, menuURL) }
+  func loadDashboard(keepPlace: Bool = false) {
+    guard fileExists(dashboardURL) else { return showMessage("Reading this computer…<br>The first read can take a minute.") }
+    if keepPlace { reload(mainWeb, dashboardURL, guard: mainGuard) } else { load(mainWeb, dashboardURL) }
+  }
+
+  func loadMenu(keepPlace: Bool = false) {
+    guard fileExists(menuURL) else { return }
+    if keepPlace { reload(popoverWeb, menuURL, guard: popGuard) } else { load(popoverWeb, menuURL) }
   }
 
   func showMessage(_ text: String) {
@@ -267,7 +304,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
     let days = max(1, defaults.integer(forKey: "days"))
     let span = defaults.string(forKey: "menuSpan") ?? MenuSpan.today.rawValue
     DispatchQueue.global(qos: .userInitiated).async {
-      let result = cli.run(["results", "--html", "--no-open", "--days", "\(days)"], env: ["LIMITCAST_MENU_SPAN": span])
+      // The first run reads every transcript and can take a minute or two.
+      let result = cli.run(["results", "--html", "--no-open", "--days", "\(days)"], env: ["LIMITCAST_MENU_SPAN": span], timeout: 300)
       DispatchQueue.main.async {
         MainActor.assumeIsolated {
           self.refreshing = false
@@ -276,8 +314,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
             let formatter = DateFormatter()
             formatter.timeStyle = .short
             self.window.subtitle = "Updated " + formatter.string(from: self.lastRefresh)
-            self.loadMenu()
-            if reloadMain { self.loadDashboard() }
+            self.loadMenu(keepPlace: true)
+            if reloadMain { self.loadDashboard(keepPlace: true) }
           } else {
             self.window.subtitle = "Could not refresh"
             if announce {
@@ -295,6 +333,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
   // MARK: menus and toolbar
 
   @objc func openMain() { showMain() }
+
+  func setZoom(_ value: Double) {
+    let zoom = max(0.5, min(3.0, (value * 100).rounded() / 100))
+    defaults.set(zoom, forKey: "zoom")
+    mainWeb.pageZoom = CGFloat(zoom)
+  }
+  @objc func zoomIn() { setZoom(defaults.double(forKey: "zoom") + 0.1) }
+  @objc func zoomOut() { setZoom(defaults.double(forKey: "zoom") - 0.1) }
+  @objc func zoomReset() { setZoom(1.0) }
 
   @objc func openInBrowser() {
     if fileExists(dashboardURL) { NSWorkspace.shared.open(dashboardURL) }
@@ -337,11 +384,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
       menu.addItem(.separator())
       add(menu, "Close Window", #selector(NSWindow.performClose(_:)), "w")
     }
+    submenu("View") { menu in
+      add(menu, "Zoom In", #selector(zoomIn), "=", target: self)
+      add(menu, "Zoom Out", #selector(zoomOut), "-", target: self)
+      add(menu, "Actual Size", #selector(zoomReset), "0", target: self)
+    }
     submenu("Window") { menu in
       add(menu, "Minimize", #selector(NSWindow.performMiniaturize(_:)), "m")
       add(menu, "Zoom", #selector(NSWindow.performZoom(_:)))
       menu.addItem(.separator())
-      add(menu, "Limitcast", #selector(openMain), "0", target: self)
+      add(menu, "Limitcast", #selector(openMain), "1", target: self)
       NSApp.windowsMenu = menu
     }
     submenu("Help") { menu in
@@ -388,6 +440,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
   func testHooks() {
     let env = ProcessInfo.processInfo.environment
     guard let file = env["LIMITCAST_APP_WINDOWS"] else { return }
+    if env["LIMITCAST_APP_APPEARANCE"] == "light" { NSApp.appearance = NSAppearance(named: .aqua) }
     if env["LIMITCAST_APP_SETTINGS"] == "1" { showSettings() }
     DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
       MainActor.assumeIsolated {
@@ -398,6 +451,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
             if let number = self.settingsWindow?.windowNumber { lines.append("settings=\(number)") }
             if let number = self.popover.contentViewController?.view.window?.windowNumber, self.popover.isShown { lines.append("popover=\(number)") }
             try? lines.joined(separator: "\n").write(toFile: file, atomically: true, encoding: .utf8)
+          }
+        }
+      }
+    }
+    // Open a pane and scroll it, refresh, and report whether the page kept its place.
+    if let pane = env["LIMITCAST_APP_PROBE"], let out = env["LIMITCAST_APP_PROBE_OUT"] {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+        MainActor.assumeIsolated {
+          let setup = "(() => { document.getElementById('\(pane)').checked = true; const sc = [...document.querySelectorAll('*')].find(x => x !== document.body && x !== document.documentElement && x.scrollHeight > x.clientHeight + 50 && x.clientHeight > 0 && ['auto','scroll'].includes(getComputedStyle(x).overflowY)); if (sc) sc.scrollTop = 120; return sc ? 'scrollable' : 'none'; })()"
+          self.mainWeb.evaluateJavaScript(setup) { first, _ in
+            MainActor.assumeIsolated { self.refresh(reloadMain: true, announce: false) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 9) {
+              MainActor.assumeIsolated {
+                self.mainWeb.evaluateJavaScript("JSON.stringify({ pane: document.querySelector('input[name=pane]:checked').id, scrolled: [...document.querySelectorAll('*')].filter(x => x.scrollTop > 0).map(x => x.scrollTop) })") { after, _ in
+                  try? "setup=\(first ?? "nil")\nafter=\(after ?? "nil")\n".write(toFile: out, atomically: true, encoding: .utf8)
+                }
+              }
+            }
           }
         }
       }

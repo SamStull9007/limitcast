@@ -9,8 +9,31 @@ import { stateDir } from './store.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
+/** The version of the installed Limitcast.app, or null when it is not installed. */
+export function installedAppVersion(home = homedir(), apps = ['/Applications']) {
+  for (const dir of [join(home, 'Applications'), ...apps]) {
+    try {
+      const plist = readFileSync(join(dir, 'Limitcast.app', 'Contents', 'Info.plist'), 'utf8');
+      const v = plist.match(/<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/);
+      if (v) return v[1];
+    } catch {
+      /* not installed here */
+    }
+  }
+  return null;
+}
+
+/** `doctor` note when the app was built from an older limitcast than the one running. Brew and npm upgrades do not rebuild it. */
+export function appNote(version, { platform = process.platform, installed = installedAppVersion } = {}) {
+  if (platform !== 'darwin') return null;
+  const app = installed();
+  if (!app || app === version) return null;
+  return `The Mac app is ${app} and limitcast is ${version}. Run limitcast app to update the app.`;
+}
+
 /**
- * Build and install the app, then open it. The build needs the Swift compiler from the Xcode command line tools.
+ * Build and install the app, then open it (restarting it if it was open, so you get the new build). The build needs
+ * the Swift compiler from the Xcode command line tools.
  * @param {{ platform?: string, run?: typeof spawnSync, open?: boolean, log?: (m: string) => void, error?: (m: string) => void }} [opts]
  * @returns {number} the exit code
  */
@@ -32,10 +55,20 @@ export function installApp({ platform = process.platform, run = spawnSync, open 
     error(`Could not build the app. It needs the Xcode command line tools: xcode-select --install\n${tail}`);
     return 1;
   }
-  for (const line of String(built.stdout).split('\n')) if (line.startsWith('Installed ') || line.startsWith('Could not')) log(line);
+  const lines = String(built.stdout).split('\n');
+  for (const line of lines) if (line.startsWith('Installed ') || line.startsWith('Could not')) log(line);
+  const installed = lines.find((l) => l.startsWith('Installed '))?.match(/^Installed (.+?) \(v/)?.[1];
+  if (!installed) {
+    error('Built the app but could not install it under ~/Applications or /Applications. Check that you can write to one of them.');
+    return 1;
+  }
   if (!open) return 0;
-  const running = run('pgrep', ['-x', 'Limitcast'], { encoding: 'utf8' }).status === 0;
-  if (running) log('Limitcast is already open. Quit it and open it again to use this build.');
-  else run('open', ['-a', join(homedir(), 'Applications', 'Limitcast.app')], { stdio: 'ignore' });
+  const isRunning = () => run('pgrep', ['-x', 'Limitcast'], { encoding: 'utf8' }).status === 0;
+  if (isRunning()) {
+    run('pkill', ['-x', 'Limitcast'], { stdio: 'ignore' });
+    for (let i = 0; i < 20 && isRunning(); i++) run('sleep', ['0.25'], { stdio: 'ignore' });
+    log('Restarted Limitcast on the new build.');
+  }
+  run('open', [installed], { stdio: 'ignore' });
   return 0;
 }

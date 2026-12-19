@@ -2,7 +2,11 @@
 
 ## Unreleased
 
-- Mac app, Settings → Limits: shows your Codex plan (read from Codex's own logs) and sets Grok's 5-hour and weekly dollar caps, which are Grok's plan in limitcast because Grok reports neither a plan nor a percent used. The Settings window is taller so the Limits tab fits.
+- Mac app, Settings → Limits: shows your Codex plan (read from Codex's own logs) and sets Grok's 5-hour and weekly dollar caps, which are Grok's plan in limitcast because Grok reports neither a plan nor a percent used.
+- Mac app, refresh: the dashboard and the summary keep the pane you were on and how far you had scrolled, instead of jumping back to Overview or Today. It no longer refreshes in the background while the window and summary are closed.
+- Mac app: Settings switches change at once instead of snapping back while the command runs; a command that hangs is stopped after a minute; Settings → Advanced shows the app and command versions and says when the app is older; View → Zoom (⌘+ ⌘- ⌘0); a choice not to open the window at launch; the title bar stays dark in light mode; the Settings window is resizable and fits small screens.
+- `limitcast app` replaces a running app by restarting it on the new build, never leaves you without an app if a copy fails, and says so when it could not install anywhere. `limitcast doctor` notes when the installed app is older than the command, since brew and npm upgrades do not rebuild it.
+- The app's self-test now runs every setting through the real command against a throwaway state folder.
 
 ## 0.26.0 — 2026-12-18
 

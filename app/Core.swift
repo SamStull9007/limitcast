@@ -74,7 +74,8 @@ private func lastPlanType(in file: URL) -> String? {
   guard let regex = try? NSRegularExpression(pattern: #""plan_type":"([A-Za-z_]+)""#) else { return nil }
   let range = NSRange(text.startIndex..., in: text)
   guard let match = regex.matches(in: text, range: range).last, let found = Range(match.range(at: 1), in: text) else { return nil }
-  return String(text[found])
+  let plan = String(text[found])
+  return plan.lowercased() == "unknown" ? nil : plan
 }
 
 /// Codex's plan names for people: prolite is Pro Lite, the rest are capitalized.
@@ -123,8 +124,8 @@ struct CLI {
     return nil
   }
 
-  /// Run one limitcast command. Blocks: call it off the main thread.
-  func run(_ args: [String], env extra: [String: String] = [:]) -> (status: Int32, output: String) {
+  /// Run one limitcast command. Blocks: call it off the main thread. A command that outlives `timeout` is stopped.
+  func run(_ args: [String], env extra: [String: String] = [:], timeout: TimeInterval = 120) -> (status: Int32, output: String) {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: executable)
     process.arguments = prefix + args
@@ -138,10 +139,39 @@ struct CLI {
     process.standardOutput = pipe
     process.standardError = pipe
     do { try process.run() } catch { return (127, "Could not start \(describe): \(error.localizedDescription)") }
+    let timedOut = Flag()
+    let stopper = DispatchWorkItem { if process.isRunning { timedOut.set = true; process.terminate() } }
+    DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: stopper)
     let data = pipe.fileHandleForReading.readDataToEndOfFile()
     process.waitUntilExit()
-    return (process.terminationStatus, String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
+    stopper.cancel()
+    let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    return timedOut.set ? (124, "Stopped after \(Int(timeout)) seconds. " + text) : (process.terminationStatus, text)
   }
+
+  /// The version this command reports, such as "0.26.0".
+  func version() -> String? {
+    let result = run(["--version"], timeout: 20)
+    guard result.status == 0 else { return nil }
+    return result.output.split(whereSeparator: \.isWhitespace).last.map(String.init)
+  }
+}
+
+final class Flag: @unchecked Sendable { var set = false }
+
+/// The arguments for every setting the window can change. Kept in one place so the self-test can run each one.
+enum Cmd {
+  static func notify(_ on: Bool) -> [String] { ["notify", on ? "on" : "off"] }
+  static func channel(_ kind: String, _ value: String?) -> [String] { ["notify", kind, value ?? "off"] }
+  static func plan(_ plan: String?) -> [String] { ["plan", "set", plan ?? "off"] }
+  static func todayHold(_ on: Bool) -> [String] { ["budget", "today", on ? "on" : "off"] }
+  static func subagents(_ pct: Int?) -> [String] { ["budget", "subagents", pct.map(String.init) ?? "off"] }
+  static func runTokens(_ tokens: Int?) -> [String] { ["budget", "run", tokens.map(String.init) ?? "off"] }
+  static func grokCap(_ window: String, _ usd: Int?) -> [String] {
+    ["budget", "grok"] + (window == "7d" ? ["7d"] : []) + [usd.map(String.init) ?? "off"]
+  }
+  static func grokUsage(_ on: Bool) -> [String] { ["grok-usage", on ? "on" : "off"] }
+  static func updateCheck(_ on: Bool) -> [String] { ["update-check", on ? "on" : "off"] }
 }
 
 /// The period the compact summary opens on. The names match LIMITCAST_MENU_SPAN in the CLI.
@@ -179,6 +209,9 @@ func runSelfTest() -> Bool {
   check(detectCodexPlan(env: ["CODEX_HOME": fake.path]) == "Pro Lite", "codex plan from the newest reading")
   check(detectCodexPlan(env: ["CODEX_HOME": fake.path + "-missing"]) == nil, "no codex logs, no plan")
   try? FileManager.default.removeItem(at: fake)
+  check(Cmd.grokCap("7d", 300) == ["budget", "grok", "7d", "300"] && Cmd.grokCap("5h", nil) == ["budget", "grok", "off"], "grok cap commands")
+  check(Cmd.plan(nil) == ["plan", "set", "off"] && Cmd.channel("ntfy", "t") == ["notify", "ntfy", "t"], "plan and channel commands")
+  selfTestCLI(check)
   let home = URL(fileURLWithPath: "/h")
   check(stateDirURL(env: [:], home: home).path == "/h/.local/state/limitcast", "default state dir")
   check(stateDirURL(env: ["XDG_STATE_HOME": "/x"], home: home).path == "/x/limitcast", "XDG state dir")
@@ -186,4 +219,49 @@ func runSelfTest() -> Bool {
   check(MenuSpan.allCases.map(\.rawValue) == ["today", "week", "month", "year"], "span names match the CLI")
   if failures.isEmpty { print("selftest ok") } else { print("selftest FAILED: " + failures.joined(separator: ", ")) }
   return failures.isEmpty
+}
+
+/// How the app finds the command, and whether every setting it can change round-trips through the real one.
+private func selfTestCLI(_ check: (Bool, String) -> Void) {
+  let fm = FileManager.default
+  let dir = fm.temporaryDirectory.appendingPathComponent("limitcast-selftest-cli-\(UUID().uuidString)")
+  defer { try? fm.removeItem(at: dir) }
+  try? fm.createDirectory(at: dir.appendingPathComponent("bin"), withIntermediateDirectories: true)
+  let override = dir.appendingPathComponent("mine")
+  try? Data("#!/bin/sh\necho 1.2.3\n".utf8).write(to: override)
+  try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: override.path)
+  let found = CLI.find(override: override.path, repo: dir.path, home: dir)
+  check(found?.executable == override.path, "a command chosen in Settings wins")
+  check(CLI.find(override: "", repo: nil, home: dir)?.executable != override.path, "an empty choice is ignored")
+  check(CLI.find(override: dir.path + "/missing", repo: nil, home: dir)?.executable != dir.path + "/missing", "a missing choice falls through")
+  check(found?.version() == "1.2.3", "version is the last word of --version")
+  let slow = dir.appendingPathComponent("slow")
+  try? Data("#!/bin/sh\nsleep 30\n".utf8).write(to: slow)
+  try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: slow.path)
+  let stopped = CLI(executable: slow.path, describe: "slow").run([], timeout: 1)
+  check(stopped.status == 124, "a command that hangs is stopped")
+
+  guard let script = ProcessInfo.processInfo.environment["LIMITCAST_SELFTEST_CLI"], let cli = CLI.find(override: script, repo: nil, home: dir) else {
+    print("selftest: skipped the real-command round trip (set LIMITCAST_SELFTEST_CLI, needs node)")
+    return
+  }
+  let state = dir.appendingPathComponent("state")
+  try? fm.createDirectory(at: state, withIntermediateDirectories: true)
+  let env = ["LIMITCAST_STATE": state.path, "XDG_CONFIG_HOME": state.path]
+  func config() -> LimitcastConfig { LimitcastConfig.parse(try? Data(contentsOf: state.appendingPathComponent("config.json"))) }
+  func run(_ args: [String]) { _ = cli.run(args, env: env, timeout: 60) }
+  run(Cmd.plan("max5")); check(config().plan == "max5", "plan set")
+  run(Cmd.todayHold(true)); check(config().todayHold, "today hold on")
+  run(Cmd.subagents(40)); check(config().subagentBudget == 40, "subagent budget")
+  run(Cmd.runTokens(200_000)); check(config().subagentRunTokens == 200_000, "run tokens")
+  run(Cmd.grokCap("5h", 40)); run(Cmd.grokCap("7d", 300)); check(config().grok5h == 40 && config().grok7d == 300, "grok caps")
+  run(Cmd.updateCheck(true)); check(config().updateCheck, "update check on")
+  run(Cmd.channel("ntfy", "selftest-topic")); check(fm.fileExists(atPath: state.appendingPathComponent("notify.json").path), "ntfy channel saved")
+  run(Cmd.plan(nil)); check(config().plan == nil, "plan off")
+  run(Cmd.todayHold(false)); check(!config().todayHold, "today hold off")
+  run(Cmd.subagents(nil)); check(config().subagentBudget == nil, "subagent budget off")
+  run(Cmd.runTokens(nil)); check(config().subagentRunTokens == nil, "run tokens off")
+  run(Cmd.grokCap("7d", nil)); check(config().grok7d == nil && config().grok5h == 40, "weekly grok cap off keeps the 5-hour cap")
+  run(Cmd.grokCap("5h", nil)); check(config().grok5h == nil, "5-hour grok cap off")
+  run(Cmd.updateCheck(false)); check(!config().updateCheck, "update check off")
 }

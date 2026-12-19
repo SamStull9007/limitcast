@@ -18,9 +18,12 @@ final class SettingsModel: ObservableObject {
   @Published var loginEnabled = false
   @Published var status = ""
   @Published var busy = false
+  private var running = 0
   @Published var doctor = ""
   @Published var cliDescription = ""
   @Published var codexPlan: String? = nil
+  @Published var cliVersion: String? = nil
+  let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
 
   func reload() {
     let dir = stateDirURL()
@@ -33,20 +36,32 @@ final class SettingsModel: ObservableObject {
     loginEnabled = SMAppService.mainApp.status == .enabled
     cliDescription = cliProvider()?.describe ?? "not found"
     codexPlan = detectCodexPlan()
+    if let cli = cliProvider() {
+      Task.detached {
+        let found = cli.version()
+        await MainActor.run { self.cliVersion = found }
+      }
+    } else {
+      cliVersion = nil
+    }
   }
 
-  /// Run one limitcast command, then re-read the files so the window shows the truth.
-  func run(_ args: [String], done: String, capture: Bool = false) {
+  /// Run one limitcast command, then re-read the files so the window shows the truth. `show` changes the window at once,
+  /// so a switch does not jump back while the command runs; the re-read corrects it if the command failed.
+  func run(_ args: [String], done: String, capture: Bool = false, timeout: TimeInterval = 60, show: (() -> Void)? = nil) {
     guard let cli = cliProvider() else {
       status = "The limitcast command was not found. Choose it under Advanced."
       return
     }
+    show?()
+    running += 1
     busy = true
     status = ""
     Task.detached {
-      let result = cli.run(args)
+      let result = cli.run(args, timeout: timeout)
       await MainActor.run {
-        self.busy = false
+        self.running -= 1
+        self.busy = self.running > 0
         self.reload()
         if capture { self.doctor = result.output }
         self.status = result.status == 0 ? done : "Failed: " + String(result.output.prefix(240))
@@ -64,20 +79,20 @@ final class SettingsModel: ObservableObject {
     loginEnabled = SMAppService.mainApp.status == .enabled
   }
 
-  func setNotify(_ on: Bool) { run(["notify", on ? "on" : "off"], done: on ? "Notifications are on." : "Notifications are off.") }
+  func setNotify(_ on: Bool) { run(Cmd.notify(on), done: on ? "Notifications are on." : "Notifications are off.", show: { self.notifyOn = on }) }
   func setChannel(_ kind: String, _ value: String?) {
-    run(["notify", kind, value ?? "off"], done: value == nil ? "Removed the \(kind) channel." : "Saved the \(kind) channel.")
+    run(Cmd.channel(kind, value), done: value == nil ? "Removed the \(kind) channel." : "Saved the \(kind) channel.")
   }
-  func setPlan(_ plan: String?) { run(["plan", "set", plan ?? "off"], done: "Plan saved.") }
-  func setTodayHold(_ on: Bool) { run(["budget", "today", on ? "on" : "off"], done: "Saved.") }
-  func setSubagentBudget(_ pct: Int?) { run(["budget", "subagents", pct.map(String.init) ?? "off"], done: "Saved.") }
-  func setRunTokens(_ tokens: Int?) { run(["budget", "run", tokens.map(String.init) ?? "off"], done: "Saved.") }
+  func setPlan(_ plan: String?) { run(Cmd.plan(plan), done: "Plan saved.", show: { self.config.plan = plan }) }
+  func setTodayHold(_ on: Bool) { run(Cmd.todayHold(on), done: "Saved.", show: { self.config.todayHold = on }) }
+  func setSubagentBudget(_ pct: Int?) { run(Cmd.subagents(pct), done: "Saved.", show: { self.config.subagentBudget = pct }) }
+  func setRunTokens(_ tokens: Int?) { run(Cmd.runTokens(tokens), done: "Saved.", show: { self.config.subagentRunTokens = tokens }) }
   func setGrokCap(_ window: String, _ usd: Int?) {
-    run(["budget", "grok"] + (window == "7d" ? ["7d"] : []) + [usd.map(String.init) ?? "off"], done: "Saved.")
+    run(Cmd.grokCap(window, usd), done: "Saved.", show: { if window == "7d" { self.config.grok7d = usd } else { self.config.grok5h = usd } })
   }
-  func setGrokUsage(_ on: Bool) { run(["grok-usage", on ? "on" : "off"], done: "Saved.") }
-  func setUpdateCheck(_ on: Bool) { run(["update-check", on ? "on" : "off"], done: "Saved.") }
-  func runDoctor() { run(["doctor"], done: "Doctor finished.", capture: true) }
+  func setGrokUsage(_ on: Bool) { run(Cmd.grokUsage(on), done: "Saved.", show: { self.config.grokQuota = on }) }
+  func setUpdateCheck(_ on: Bool) { run(Cmd.updateCheck(on), done: "Saved.", show: { self.config.updateCheck = on }) }
+  func runDoctor() { run(["doctor"], done: "Doctor finished.", capture: true, timeout: 120) }
 }
 
 private func options(_ current: Int, _ base: [Int]) -> [Int] {
@@ -95,6 +110,7 @@ struct SettingsView: View {
   @AppStorage("menuSpan") private var menuSpan = MenuSpan.today.rawValue
   @AppStorage("days") private var days = 7
   @AppStorage("refreshMinutes") private var refreshMinutes = 5
+  @AppStorage("openWindow") private var openWindow = true
   @AppStorage("cliPath") private var cliPath = ""
   @State private var tab = ProcessInfo.processInfo.environment["LIMITCAST_APP_TAB"] ?? "general"
   @State private var ntfyDraft = ""
@@ -115,7 +131,7 @@ struct SettingsView: View {
       }
       .padding(.horizontal, 20).padding(.vertical, 10)
     }
-    .frame(width: 560, height: 760)
+    .frame(minWidth: 520, idealWidth: 560, maxWidth: 720, minHeight: 440, idealHeight: 720, maxHeight: 900)
     .onAppear { model.reload() }
     .onChange(of: showMenuBar) { _, _ in model.onPrefsChanged() }
     .onChange(of: showDock) { _, _ in model.onPrefsChanged() }
@@ -146,6 +162,7 @@ struct SettingsView: View {
         Toggle("Show in the menu bar", isOn: $showMenuBar).disabled(!showDock && showMenuBar)
         Toggle("Show in the Dock", isOn: $showDock).disabled(!showMenuBar && showDock)
         Toggle("Open Limitcast at login", isOn: Binding(get: { model.loginEnabled }, set: { model.setLogin($0) }))
+        Toggle("Open the window when Limitcast starts", isOn: $openWindow)
       }
     }
     .formStyle(.grouped)
@@ -277,6 +294,16 @@ struct SettingsView: View {
         Text("Command")
       } footer: {
         Text("Limitcast runs the limitcast command for everything. Leave this empty to find it automatically.")
+      }
+      Section {
+        LabeledContent("App", value: model.appVersion)
+        LabeledContent("limitcast command", value: model.cliVersion ?? "unknown")
+      } header: {
+        Text("Version")
+      } footer: {
+        if let cli = model.cliVersion, cli != model.appVersion {
+          Text("The app is older than the command, so a newer setting may be missing here. Update the app with: limitcast app")
+        }
       }
       Section {
         HStack {

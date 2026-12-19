@@ -14,7 +14,7 @@ mkdir -p "$DIST"
 
 swiftc=(xcrun swiftc -O -swift-version 5 -warnings-as-errors -target "$(uname -m)-apple-macosx14.0")
 "${swiftc[@]}" -o "$DIST/Limitcast" "$ROOT"/app/*.swift
-"$DIST/Limitcast" --selftest
+LIMITCAST_SELFTEST_CLI="$ROOT/bin/limitcast.mjs" "$DIST/Limitcast" --selftest
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -41,9 +41,12 @@ codesign --verify --strict "$APP"
 
 for dest in ${(s/:/)${LIMITCAST_APP_DEST:-$HOME/Applications:/Applications}}; do
   mkdir -p "$dest"
-  if rm -rf "$dest/Limitcast.app" 2>/dev/null && cp -R "$APP" "$dest/Limitcast.app"; then
+  # Copy beside it first, so a failed copy never leaves you without the app that was there.
+  new="$dest/.Limitcast.app.new"
+  if rm -rf "$new" 2>/dev/null && cp -R "$APP" "$new" 2>/dev/null && rm -rf "$dest/Limitcast.app" 2>/dev/null && mv "$new" "$dest/Limitcast.app"; then
     echo "Installed $dest/Limitcast.app (v$VERSION build $BUILD)"
   else
+    rm -rf "$new" 2>/dev/null || true
     echo "Could not update $dest/Limitcast.app"
   fi
 done

@@ -4,7 +4,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { installApp } from '../src/app.mjs';
+import { appNote, installApp } from '../src/app.mjs';
 import {
   APPLY_BLOCKED,
   applyBlocked,
@@ -1013,7 +1013,7 @@ if (cmd === '_optimize-hook') {
   const mem = memoryCheck(scanMemory(memoryDir()));
   if (mem) checks.push(mem);
   for (const c of checks) console.log(`${c.ok ? '✓' : '✗'} ${c.line}`);
-  for (const note of [upgradeNote(VERSION), updateNote(VERSION)]) if (note) console.log(`\n${note}`);
+  for (const note of [upgradeNote(VERSION), updateNote(VERSION), appNote(VERSION)]) if (note) console.log(`\n${note}`);
   process.exit(checks.every((c) => c.ok) ? 0 : 1);
 } else if (cmd === 'grok-usage') {
   const arg = args.find((a) => !a.startsWith('-'));
