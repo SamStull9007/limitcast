@@ -24,10 +24,10 @@ test('app: builds with the package version and a private build dir, then opens i
   assert.equal(installApp({ platform: 'darwin', run, log: (m) => logs.push(m), error: quiet }), 0);
   const build = calls[0];
   assert.equal(build.cmd, '/bin/zsh');
-  assert.match(build.args[0], /scripts\/build-app\.sh$/);
+  assert.match(build.args[0], /scripts[\\/]build-app\.sh$/);
   assert.match(build.env.LIMITCAST_VERSION, /^\d+\.\d+\.\d+/);
   assert.match(build.env.LIMITCAST_APP_BUILD_DIR, /app-build$/);
-  assert.match(build.env.LIMITCAST_APP_DEST, /\/Applications$/);
+  assert.match(build.env.LIMITCAST_APP_DEST, /[\\/]Applications$/);
   assert.deepEqual(logs, ['Installed ~/Applications/Limitcast.app (v1 build 2)']);
   assert.equal(calls.at(-1).cmd, 'open');
 });
