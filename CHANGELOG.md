@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.26.3 — 2026-12-18
+
 - Mac app: the menu bar item shows the live percent next to the L, refreshed every minute: the most used window across Claude, Codex and Grok by default, or Claude 5-hour, week or both, or just the L (Settings → General → Menu bar shows). It turns amber when a window is near or at risk and red when one is hit, and the tooltip lists every window.
 
 ## 0.26.2 — 2026-12-18
