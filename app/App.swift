@@ -61,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
     mainGuard.app = self
     popGuard.app = self
     model.cliProvider = { [unowned self] in self.cli() }
+    model.menuBarHidden = { [unowned self] in self.defaults.bool(forKey: "showMenuBar") && self.statusItem != nil && !self.statusItemVisible }
     model.onPrefsChanged = { [unowned self] in self.applyPrefs() }
     buildMenu()
     buildMainWindow()
@@ -175,12 +176,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
     NSApp.activate()
   }
 
+  /// True when the menu bar item is on screen. macOS, or a menu bar manager such as Bartender, can hide it: the item
+  /// is still there but its window collapses to nothing, and anything anchored to it would appear in the screen corner.
+  var statusItemVisible: Bool {
+    guard let w = statusItem?.button?.window, w.isVisible, w.frame.height > 4 else { return false }
+    return NSScreen.screens.contains { $0.frame.intersects(w.frame) }
+  }
+
   @objc func showSummary() {
     loadMenu()  // opens on the period chosen in Settings, not wherever it was last left
-    if let button = statusItem?.button, button.window != nil {
+    if statusItemVisible, let button = statusItem?.button {
       popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-    } else if let content = window.contentView {
-      popover.show(relativeTo: NSRect(x: content.bounds.maxX - 40, y: content.bounds.maxY - 4, width: 1, height: 1), of: content, preferredEdge: .minY)
+    } else {
+      // No usable menu bar item: show it from the top right of the window instead.
+      if !window.isVisible { showMain() }
+      if let content = window.contentView {
+        // The page view is flipped (y grows downward), so its top is minY and the popover opens toward maxY.
+        let top = content.isFlipped ? content.bounds.minY : content.bounds.maxY - 1
+        popover.show(relativeTo: NSRect(x: content.bounds.maxX - 40, y: top, width: 1, height: 1), of: content, preferredEdge: content.isFlipped ? .maxY : .minY)
+      }
     }
     NSApp.activate()
     refresh(reloadMain: false, announce: false)
@@ -450,6 +464,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
             var lines = ["main=\(self.window.windowNumber)"]
             if let number = self.settingsWindow?.windowNumber { lines.append("settings=\(number)") }
             if let number = self.popover.contentViewController?.view.window?.windowNumber, self.popover.isShown { lines.append("popover=\(number)") }
+            if let button = self.statusItem?.button {
+              let frame = button.window?.frame ?? .zero
+              lines.append("statusitem=\(Int(frame.origin.x)),\(Int(frame.origin.y)),\(Int(frame.width)),\(Int(frame.height)) visible=\(button.window?.isVisible ?? false) screens=\(NSScreen.screens.map { Int($0.frame.maxX) })")
+              if let out = env["LIMITCAST_APP_ICON_OUT"], let rep = button.bitmapImageRepForCachingDisplay(in: button.bounds) {
+                button.cacheDisplay(in: button.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+              }
+            } else {
+              lines.append("statusitem=none")
+            }
             try? lines.joined(separator: "\n").write(toFile: file, atomically: true, encoding: .utf8)
           }
         }

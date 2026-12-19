@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Mac app: when the menu bar icon is switched on but hidden (a full menu bar, or a manager such as Bartender), the summary opens from the window instead of the screen corner, and Settings → General says the icon is hidden and what to do.
+
 ## 0.26.1 — 2026-12-18
 
 - Mac app, Settings → Limits: shows your Codex plan (read from Codex's own logs) and sets Grok's 5-hour and weekly dollar caps, which are Grok's plan in limitcast because Grok reports neither a plan nor a percent used.

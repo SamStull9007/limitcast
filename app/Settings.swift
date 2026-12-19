@@ -9,6 +9,9 @@ final class SettingsModel: ObservableObject {
   static let shared = SettingsModel()
 
   var cliProvider: () -> CLI? = { nil }
+  /// Asks the app whether the menu bar item is switched on but not actually visible.
+  var menuBarHidden: () -> Bool = { false }
+  @Published var iconHidden = false
   var onPrefsChanged: () -> Void = {}
 
   @Published var config = LimitcastConfig()
@@ -36,6 +39,7 @@ final class SettingsModel: ObservableObject {
     loginEnabled = SMAppService.mainApp.status == .enabled
     cliDescription = cliProvider()?.describe ?? "not found"
     codexPlan = detectCodexPlan()
+    iconHidden = menuBarHidden()
     if let cli = cliProvider() {
       Task.detached {
         let found = cli.version()
@@ -160,6 +164,10 @@ struct SettingsView: View {
       }
       Section("App") {
         Toggle("Show in the menu bar", isOn: $showMenuBar).disabled(!showDock && showMenuBar)
+        if model.iconHidden && showMenuBar {
+          Label("The Limitcast icon is on, but something is hiding it, so it is not on your menu bar. It is probably a full menu bar, or a menu bar manager such as Bartender. Open that and move Limitcast to the visible part. ⌘⇧M opens the summary meanwhile.", systemImage: "eye.slash")
+            .font(.callout).foregroundStyle(.orange)
+        }
         Toggle("Show in the Dock", isOn: $showDock).disabled(!showMenuBar && showDock)
         Toggle("Open Limitcast at login", isOn: Binding(get: { model.loginEnabled }, set: { model.setLogin($0) }))
         Toggle("Open the window when Limitcast starts", isOn: $openWindow)
