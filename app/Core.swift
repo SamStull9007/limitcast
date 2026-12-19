@@ -18,6 +18,9 @@ struct LimitcastConfig: Equatable {
   var subagentRunTokens: Int? = nil
   var todayHold = false
   var updateCheck = false
+  /// Grok keeps no percent used on disk, so its "plan" in limitcast is a dollar cap per window.
+  var grok5h: Int? = nil
+  var grok7d: Int? = nil
 
   static func parse(_ data: Data?) -> LimitcastConfig {
     var out = LimitcastConfig()
@@ -28,8 +31,56 @@ struct LimitcastConfig: Equatable {
     out.updateCheck = json["updateCheck"] as? Bool == true
     if let pct = json["subagentBudget"] as? NSNumber, pct.intValue > 0 { out.subagentBudget = pct.intValue }
     if let tokens = json["subagentRunTokens"] as? NSNumber, tokens.intValue > 0 { out.subagentRunTokens = tokens.intValue }
+    // grokBudget is a number (older: the 5-hour cap) or {"5h": usd, "7d": usd}.
+    if let cap = json["grokBudget"] as? NSNumber, cap.intValue > 0 { out.grok5h = cap.intValue }
+    if let caps = json["grokBudget"] as? [String: Any] {
+      if let cap = caps["5h"] as? NSNumber, cap.intValue > 0 { out.grok5h = cap.intValue }
+      if let cap = caps["7d"] as? NSNumber, cap.intValue > 0 { out.grok7d = cap.intValue }
+    }
     return out
   }
+}
+
+/// The plan Codex reports in its own session logs (plan_type), newest log first. Nil when Codex has none.
+func detectCodexPlan(env: [String: String] = ProcessInfo.processInfo.environment, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> String? {
+  let fm = FileManager.default
+  let codexHome = env["CODEX_HOME"].map { URL(fileURLWithPath: $0) } ?? home.appendingPathComponent(".codex")
+  func children(_ url: URL) -> [String] {
+    ((try? fm.contentsOfDirectory(atPath: url.path)) ?? []).sorted(by: >)
+  }
+  var checked = 0
+  for year in children(codexHome.appendingPathComponent("sessions")) {
+    for month in children(codexHome.appendingPathComponent("sessions/\(year)")) {
+      for day in children(codexHome.appendingPathComponent("sessions/\(year)/\(month)")) {
+        let dir = codexHome.appendingPathComponent("sessions/\(year)/\(month)/\(day)")
+        let files = children(dir).filter { $0.hasSuffix(".jsonl") }
+        for file in files {
+          checked += 1
+          if let plan = lastPlanType(in: dir.appendingPathComponent(file)) { return planLabel(plan) }
+          if checked >= 8 { return nil }
+        }
+      }
+    }
+  }
+  return nil
+}
+
+private func lastPlanType(in file: URL) -> String? {
+  guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
+  defer { try? handle.close() }
+  let size = (try? handle.seekToEnd()) ?? 0
+  try? handle.seek(toOffset: size > 262_144 ? size - 262_144 : 0)
+  let text = String(decoding: (try? handle.readToEnd()) ?? Data(), as: UTF8.self)
+  guard let regex = try? NSRegularExpression(pattern: #""plan_type":"([A-Za-z_]+)""#) else { return nil }
+  let range = NSRange(text.startIndex..., in: text)
+  guard let match = regex.matches(in: text, range: range).last, let found = Range(match.range(at: 1), in: text) else { return nil }
+  return String(text[found])
+}
+
+/// Codex's plan names for people: prolite is Pro Lite, the rest are capitalized.
+func planLabel(_ raw: String) -> String {
+  if raw.lowercased() == "prolite" { return "Pro Lite" }
+  return raw.split(separator: "_").map { $0.prefix(1).uppercased() + $0.dropFirst().lowercased() }.joined(separator: " ")
 }
 
 /// How the app finds and runs the limitcast command line. It is a GUI app, so it has no shell PATH to lean on.
@@ -117,6 +168,17 @@ func runSelfTest() -> Bool {
   check(LimitcastConfig.parse(nil) == LimitcastConfig(), "no file means defaults")
   check(LimitcastConfig.parse(Data("[1]".utf8)) == LimitcastConfig(), "not an object means defaults")
   check(LimitcastConfig.parse(Data(#"{"plan":"gold","subagentBudget":0}"#.utf8)) == LimitcastConfig(), "bad values are ignored")
+  check(LimitcastConfig.parse(Data(#"{"grokBudget":40}"#.utf8)).grok5h == 40, "old grok cap is the 5-hour cap")
+  let caps = LimitcastConfig.parse(Data(#"{"grokBudget":{"5h":40,"7d":300}}"#.utf8))
+  check(caps.grok5h == 40 && caps.grok7d == 300, "grok caps")
+  check(planLabel("prolite") == "Pro Lite" && planLabel("plus") == "Plus" && planLabel("team_plus") == "Team Plus", "plan names")
+  let fake = FileManager.default.temporaryDirectory.appendingPathComponent("limitcast-selftest-\(UUID().uuidString)")
+  let day = fake.appendingPathComponent("sessions/2026/12/18")
+  try? FileManager.default.createDirectory(at: day, withIntermediateDirectories: true)
+  try? Data("{\"rate_limits\":{\"plan_type\":\"plus\"}}\n{\"rate_limits\":{\"plan_type\":\"prolite\"}}\n".utf8).write(to: day.appendingPathComponent("rollout-a.jsonl"))
+  check(detectCodexPlan(env: ["CODEX_HOME": fake.path]) == "Pro Lite", "codex plan from the newest reading")
+  check(detectCodexPlan(env: ["CODEX_HOME": fake.path + "-missing"]) == nil, "no codex logs, no plan")
+  try? FileManager.default.removeItem(at: fake)
   let home = URL(fileURLWithPath: "/h")
   check(stateDirURL(env: [:], home: home).path == "/h/.local/state/limitcast", "default state dir")
   check(stateDirURL(env: ["XDG_STATE_HOME": "/x"], home: home).path == "/x/limitcast", "XDG state dir")

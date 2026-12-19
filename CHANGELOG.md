@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Mac app, Settings → Limits: shows your Codex plan (read from Codex's own logs) and sets Grok's 5-hour and weekly dollar caps, which are Grok's plan in limitcast because Grok reports neither a plan nor a percent used. The Settings window is taller so the Limits tab fits.
+
 ## 0.26.0 — 2026-12-18
 
 - `limitcast app` builds Limitcast.app from the sources in the package and installs it to `~/Applications` and `/Applications`, so the npm and Homebrew installs include the Mac app. It needs the Xcode command line tools to compile.

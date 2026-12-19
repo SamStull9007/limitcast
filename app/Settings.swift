@@ -20,6 +20,7 @@ final class SettingsModel: ObservableObject {
   @Published var busy = false
   @Published var doctor = ""
   @Published var cliDescription = ""
+  @Published var codexPlan: String? = nil
 
   func reload() {
     let dir = stateDirURL()
@@ -31,6 +32,7 @@ final class SettingsModel: ObservableObject {
     webhookSet = channels["webhook"] != nil
     loginEnabled = SMAppService.mainApp.status == .enabled
     cliDescription = cliProvider()?.describe ?? "not found"
+    codexPlan = detectCodexPlan()
   }
 
   /// Run one limitcast command, then re-read the files so the window shows the truth.
@@ -70,6 +72,9 @@ final class SettingsModel: ObservableObject {
   func setTodayHold(_ on: Bool) { run(["budget", "today", on ? "on" : "off"], done: "Saved.") }
   func setSubagentBudget(_ pct: Int?) { run(["budget", "subagents", pct.map(String.init) ?? "off"], done: "Saved.") }
   func setRunTokens(_ tokens: Int?) { run(["budget", "run", tokens.map(String.init) ?? "off"], done: "Saved.") }
+  func setGrokCap(_ window: String, _ usd: Int?) {
+    run(["budget", "grok"] + (window == "7d" ? ["7d"] : []) + [usd.map(String.init) ?? "off"], done: "Saved.")
+  }
   func setGrokUsage(_ on: Bool) { run(["grok-usage", on ? "on" : "off"], done: "Saved.") }
   func setUpdateCheck(_ on: Bool) { run(["update-check", on ? "on" : "off"], done: "Saved.") }
   func runDoctor() { run(["doctor"], done: "Doctor finished.", capture: true) }
@@ -91,16 +96,17 @@ struct SettingsView: View {
   @AppStorage("days") private var days = 7
   @AppStorage("refreshMinutes") private var refreshMinutes = 5
   @AppStorage("cliPath") private var cliPath = ""
+  @State private var tab = ProcessInfo.processInfo.environment["LIMITCAST_APP_TAB"] ?? "general"
   @State private var ntfyDraft = ""
   @State private var webhookDraft = ""
 
   var body: some View {
     VStack(spacing: 0) {
-      TabView {
-        general.tabItem { Label("General", systemImage: "gearshape") }
-        notifications.tabItem { Label("Notifications", systemImage: "bell") }
-        limits.tabItem { Label("Limits", systemImage: "gauge.with.dots.needle.67percent") }
-        advanced.tabItem { Label("Advanced", systemImage: "wrench.and.screwdriver") }
+      TabView(selection: $tab) {
+        general.tabItem { Label("General", systemImage: "gearshape") }.tag("general")
+        notifications.tabItem { Label("Notifications", systemImage: "bell") }.tag("notifications")
+        limits.tabItem { Label("Limits", systemImage: "gauge.with.dots.needle.67percent") }.tag("limits")
+        advanced.tabItem { Label("Advanced", systemImage: "wrench.and.screwdriver") }.tag("advanced")
       }
       HStack(spacing: 8) {
         if model.busy { ProgressView().controlSize(.small) }
@@ -109,7 +115,7 @@ struct SettingsView: View {
       }
       .padding(.horizontal, 20).padding(.vertical, 10)
     }
-    .frame(width: 560, height: 560)
+    .frame(width: 560, height: 760)
     .onAppear { model.reload() }
     .onChange(of: showMenuBar) { _, _ in model.onPrefsChanged() }
     .onChange(of: showDock) { _, _ in model.onPrefsChanged() }
@@ -198,6 +204,11 @@ struct SettingsView: View {
         Text("Used to tell you whether your plan fits the way you work.")
       }
       Section {
+        LabeledContent("Codex plan", value: model.codexPlan ?? "Not found yet")
+      } footer: {
+        Text("Read from Codex's own logs, so there is nothing to set. It shows once Codex has run.")
+      }
+      Section {
         Toggle("Hold new subagents once today's share is used", isOn: Binding(get: { model.config.todayHold }, set: { model.setTodayHold($0) }))
         Picker("Hold new subagents at", selection: Binding(
           get: { model.config.subagentBudget ?? 0 },
@@ -223,11 +234,25 @@ struct SettingsView: View {
         Text("These holds work once the guard is installed (limitcast install --guard).")
       }
       Section {
+        Picker("5-hour cap", selection: Binding(
+          get: { model.config.grok5h ?? 0 },
+          set: { model.setGrokCap("5h", $0 == 0 ? nil : $0) }
+        )) {
+          Text("Not set").tag(0)
+          ForEach(options(model.config.grok5h ?? 0, [10, 20, 40, 60, 100, 150, 200]), id: \.self) { Text("$\($0)").tag($0) }
+        }
+        Picker("Weekly cap", selection: Binding(
+          get: { model.config.grok7d ?? 0 },
+          set: { model.setGrokCap("7d", $0 == 0 ? nil : $0) }
+        )) {
+          Text("Not set").tag(0)
+          ForEach(options(model.config.grok7d ?? 0, [50, 100, 200, 400, 600, 1000]), id: \.self) { Text("$\($0)").tag($0) }
+        }
         Toggle("Show Grok's weekly % used", isOn: Binding(get: { model.config.grokQuota }, set: { model.setGrokUsage($0) }))
       } header: {
         Text("Grok")
       } footer: {
-        Text("Reads the Cursor login or grok.com on this Mac. Off by default.")
+        Text("Grok does not report its plan or a percent used, so a dollar cap is its plan here: the forecast and the guard measure spend against it. The weekly percent reads the Cursor login or grok.com on this Mac, and is off by default.")
       }
     }
     .formStyle(.grouped)
