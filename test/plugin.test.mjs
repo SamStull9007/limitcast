@@ -26,8 +26,13 @@ test('the marketplace lists the plugin by its manifest name', () => {
 
 test('the Codex manifest preserves plugin metadata and resolves the bundled logo', () => {
   const { interface: ui, ...metadata } = JSON.parse(read('plugin/.codex-plugin/plugin.json'));
-  assert.deepEqual(metadata, JSON.parse(read('plugin/.claude-plugin/plugin.json')));
+  const { icon, ...claude } = JSON.parse(read('plugin/.claude-plugin/plugin.json'));
+  const grok = JSON.parse(read('plugin/.grok-plugin/plugin.json'));
+  assert.deepEqual(metadata, claude);
   assert.equal(ui.displayName, 'LimitCast');
+  assert.equal(icon, './.claude-plugin/icon.png');
+  assert.equal(grok.logo, './.claude-plugin/icon.png');
+  assert.equal(grok.version, claude.version);
   for (const key of ['composerIcon', 'logo']) {
     assert.equal(ui[key], './.claude-plugin/icon.png');
     const png = readFileSync(new URL(`plugin/${ui[key]}`, root));

@@ -15,5 +15,6 @@
     "tokens",
     "status-line",
     "subagents"
-  ]
+  ],
+  "icon": "./.claude-plugin/icon.png"
 }

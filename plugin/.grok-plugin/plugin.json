@@ -1,0 +1,20 @@
+{
+  "name": "limitcast",
+  "version": "0.26.4",
+  "description": "Usage-limit status, results and trim for Claude Code",
+  "author": {
+    "name": "Sam Stull",
+    "url": "https://limitcast.dev"
+  },
+  "homepage": "https://limitcast.dev",
+  "repository": "https://github.com/SamStull9007/limitcast",
+  "license": "MIT",
+  "keywords": [
+    "usage-limits",
+    "rate-limits",
+    "tokens",
+    "status-line",
+    "subagents"
+  ],
+  "logo": "./.claude-plugin/icon.png"
+}

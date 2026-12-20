@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The Claude, Codex, and Grok plugins use the current Limitcast mark: a lime L in a usage gauge.
+
 ## 0.26.4 — 2026-12-20
 
 - Help for `limitcast saved` no longer says "tokens saved". The command still reports the drop in controllable starting context.
