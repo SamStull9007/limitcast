@@ -155,6 +155,8 @@ The optimizer also has adapters for Copilot CLI and Pi.
 | Find costly scheduled jobs | `limitcast report --jobs` |
 | Export usage for scripts or a spreadsheet | `limitcast report --json` or `limitcast report --csv` |
 | Review recent usage and guard decisions | `limitcast results` (add `--html` for a dashboard) |
+| Open the Mac app | `limitcast app` |
+| Menu-bar summary only | `limitcast panel` |
 | Budget subagents as a share of a window | `limitcast budget subagents 15` |
 | Cap subagent starts per type | `limitcast budget type <type> <count>` |
 | Cap new tokens inside one subagent run | `limitcast budget run <tokens>` |

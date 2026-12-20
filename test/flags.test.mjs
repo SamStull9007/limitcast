@@ -47,6 +47,20 @@ test('every option the CLI reads is in KNOWN_FLAGS', () => {
   );
 });
 
+test('help does not call starting-context drop tokens saved', () => {
+  const r = run([]);
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /limitcast saved/);
+  assert.doesNotMatch(r.stdout, /tokens saved/i);
+});
+
+test('README commands table lists the Mac app', () => {
+  const readme = readFileSync(fileURLToPath(new URL('../README.md', import.meta.url)), 'utf8');
+  const commands = readme.slice(readme.indexOf('## Commands'));
+  assert.match(commands, /`limitcast app`/);
+  assert.match(commands, /`limitcast panel`/);
+});
+
 test('writeAtomic replaces the file and leaves no temp file behind', () => {
   const dir = mkdtempSync(join(tmpdir(), 'lc-atomic-'));
   const file = join(dir, 'config.json');

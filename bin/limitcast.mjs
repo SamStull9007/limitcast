@@ -177,7 +177,7 @@ const HELP = `limitcast ${VERSION}: stretch your Claude Code, Codex and Grok pla
   limitcast trim --codex --apply [--yes] / --undo   the same for Codex MCP servers (enabled = false; reversible)
   limitcast trim --grok --apply [--yes] / --undo    the same for Grok MCP servers (enabled = false; reversible)
   limitcast trim keep <name>[,<name>…]       never hide or turn off these (any --apply); --remove <name> drops one, no name lists them
-  limitcast saved                            tokens saved since limitcast first measured you
+  limitcast saved                            starting-context drop since first measured, not a causal save
   limitcast install --guard                  block new subagents when a window is on pace to run out, and run
                                              them on Sonnet while a window is tight (NEAR or AT_RISK); show what
                                              each finished subagent cost, and what that kind has cost before a new
