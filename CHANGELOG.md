@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.26.4 — 2026-12-20
+
 - Help for `limitcast saved` no longer says "tokens saved". The command still reports the drop in controllable starting context.
 - README Commands table lists `limitcast app` and `limitcast panel`.
 
