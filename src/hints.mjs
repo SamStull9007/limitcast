@@ -50,14 +50,16 @@ const NAMES = { claude: 'Claude', codex: 'Codex', grok: 'Grok' };
  * @param {ReturnType<typeof forecastAll>} rows
  * @param {{'5h'?:number, '7d'?:number}|null} grokCap the Grok dollar caps; a Grok row holds a % of its cap
  * @param {(ms:number)=>string} clock
+ * @param {boolean} [grokPlan] true when the Grok 7d row is the plan's own percent used, so it stays a percent
  */
-export function bindingLine(rows, grokCap, clock) {
+export function bindingLine(rows, grokCap, clock, grokPlan = false) {
   const first = rows.filter((f) => f.verdict === 'AT_RISK' && f.wall !== null).sort((a, b) => (a.wall ?? 0) - (b.wall ?? 0))[0];
   if (!first) return null;
   const name = (/** @type {{src:string, win:string}} */ f) => `${NAMES[/** @type {'claude'} */ (f.src)] ?? f.src} ${f.win}`;
   // Room: the least-used window of another tool that is not itself in trouble.
   const room = rows.filter((f) => f.src !== first.src && f.verdict === 'OK').sort((a, b) => a.pct - b.pct)[0];
-  const cap = room?.src === 'grok' ? grokCap?.[/** @type {'5h'} */ (room.win)] : undefined;
+  const plan = grokPlan && room?.win === '7d';
+  const cap = room?.src === 'grok' && !plan ? grokCap?.[/** @type {'5h'} */ (room.win)] : undefined;
   const left = !room
     ? ''
     : cap

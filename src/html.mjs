@@ -128,6 +128,12 @@ function barChart(labels, values, texts) {
   return `<svg class="bars" viewBox="0 0 ${width} ${values.length * rowH}" role="img" aria-label="Compared values">${rows.join('')}</svg>`;
 }
 
+/** @type {Record<string, string>} */
+const ENTITIES = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"' };
+
+/** Undo esc, so text read back from the page is escaped only once. @param {string} s */
+const unesc = (s) => s.replace(/&(?:amp|lt|gt|quot);/g, (e) => ENTITIES[e]);
+
 /** Draw a bar chart above the first table when every row has a comparable number. @param {string} html */
 function withCharts(html) {
   const body = /<tbody>([\s\S]*?)<\/tbody>/.exec(html);
@@ -135,7 +141,7 @@ function withCharts(html) {
   const rows = [...body[1].matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((m) =>
     [...m[1].matchAll(/<td([^>]*)>([\s\S]*?)<\/td>/g)].map((c) => ({
       num: /class="num"/.test(c[1]),
-      text: c[2].replace(/<[^>]+>/g, '').trim(),
+      text: unesc(c[2].replace(/<[^>]+>/g, '')).trim(),
     })),
   );
   if (rows.length < 2) return html;
@@ -144,7 +150,8 @@ function withCharts(html) {
   const values = rows.map((r) => parseNum(r[col]?.text ?? ''));
   if (values.some((v) => v === null)) return html;
   const texts = rows.map((r) => r[col]?.text ?? '');
-  return html.replace('<div class="table">', `${barChart(labelsOf(rows), /** @type {number[]} */ (values), texts)}<div class="table">`);
+  const chart = barChart(labelsOf(rows), /** @type {number[]} */ (values), texts);
+  return html.replace('<div class="table">', () => `${chart}<div class="table">`);
 }
 
 /** @param {{text:string}[][]} rows */

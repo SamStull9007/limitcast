@@ -1,8 +1,10 @@
 #!/bin/zsh
 # Build Limitcast.app and install it to ~/Applications and /Applications, as Verbatim does. It does not launch it.
 # The app runs the limitcast command for everything it shows or changes. Built from a git checkout it is bound to
-# that checkout (LimitcastRepo in Info.plist); built from an installed package it finds limitcast on your PATH.
-# `limitcast app` runs this script with LIMITCAST_APP_BUILD_DIR, LIMITCAST_VERSION and LIMITCAST_APP_DEST set.
+# that checkout (LimitcastRepo in Info.plist). Every build also records the CLI and Node that built it
+# (LimitcastCLI, LimitcastNode), and falls back to installed copies on PATH and in the common Node managers.
+# `limitcast app` runs this script with LIMITCAST_APP_BUILD_DIR, LIMITCAST_VERSION, LIMITCAST_APP_DEST,
+# LIMITCAST_APP_CLI and LIMITCAST_APP_NODE set.
 set -euo pipefail
 ROOT="${0:A:h:h}"
 cd "$ROOT"
@@ -14,7 +16,9 @@ mkdir -p "$DIST"
 
 swiftc=(xcrun swiftc -O -swift-version 5 -warnings-as-errors -target "$(uname -m)-apple-macosx14.0")
 "${swiftc[@]}" -o "$DIST/Limitcast" "$ROOT"/app/*.swift
-LIMITCAST_SELFTEST_CLI="$ROOT/bin/limitcast.mjs" "$DIST/Limitcast" --selftest
+CLI="${LIMITCAST_APP_CLI:-$ROOT/bin/limitcast.mjs}"
+NODE="${LIMITCAST_APP_NODE:-${commands[node]:-}}"
+LIMITCAST_APP_NODE="$NODE" LIMITCAST_SELFTEST_CLI="$ROOT/bin/limitcast.mjs" "$DIST/Limitcast" --selftest
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -25,6 +29,8 @@ plist=/usr/libexec/PlistBuddy
 "$plist" -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
 "$plist" -c "Set :CFBundleVersion $BUILD" "$APP/Contents/Info.plist"
 [[ -d "$ROOT/.git" ]] && "$plist" -c "Set :LimitcastRepo $ROOT" "$APP/Contents/Info.plist"
+/usr/bin/plutil -replace LimitcastCLI -string "$CLI" "$APP/Contents/Info.plist"
+/usr/bin/plutil -replace LimitcastNode -string "$NODE" "$APP/Contents/Info.plist"
 
 swift "$ROOT/scripts/make-icon.swift" "$DIST/icon-1024.png"
 ICONSET="$DIST/AppIcon.iconset"

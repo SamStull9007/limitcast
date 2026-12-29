@@ -104,10 +104,11 @@ export async function codexUsedServers(since, root = join(codexHome(), 'sessions
  * What a rollout's head shows of how the session started. A subagent's rollout is its own thread (forked, with its own
  * instructions), so it says nothing about what your interactive sessions load.
  * @param {string} file
- * @returns {Promise<{subagent:boolean, agentsMd:number, base:number, first?:number, at?:number}>}
+ * @returns {Promise<{subagent:boolean, settled:boolean, agentsMd:number, base:number, first?:number, at?:number}>}
  */
 async function rolloutHead(file) {
   let agentsMd = 0;
+  let sawAgents = false;
   let base = 0;
   let subagent = false;
   /** @type {number|undefined} */
@@ -125,7 +126,11 @@ async function rolloutHead(file) {
         const started = Date.parse(ev.payload?.timestamp ?? ev.timestamp);
         if (Number.isFinite(started)) at = started;
       }
-      if (ev.type === 'world_state') agentsMd = String(ev.payload?.state?.agents_md?.text ?? '').length;
+      // Later world_state rows are partial updates; only one that names agents_md changes it.
+      if (ev.type === 'world_state' && ev.payload?.state && 'agents_md' in ev.payload.state) {
+        agentsMd = String(ev.payload.state.agents_md?.text ?? '').length;
+        sawAgents = true;
+      }
       const total = ev?.payload?.info?.total_token_usage;
       if (total?.input_tokens) {
         first = total.input_tokens; // the first model call's whole prompt: what a session starts with, measured
@@ -135,7 +140,7 @@ async function rolloutHead(file) {
       /* skip */
     }
   }
-  return { subagent, agentsMd, base, ...(first ? { first } : {}), ...(at ? { at } : {}) };
+  return { subagent, settled: sawAgents || first !== undefined, agentsMd, base, ...(first ? { first } : {}), ...(at ? { at } : {}) };
 }
 
 /**
@@ -148,11 +153,15 @@ export async function codexStartup(root = join(codexHome(), 'sessions')) {
     .map((p) => ({ p, m: statSync(p).mtimeMs }))
     .sort((a, b) => b.m - a.m)
     .slice(0, 40);
+  let pending = null;
   for (const f of files) {
-    const { subagent, ...sizes } = await rolloutHead(f.p);
-    if (!subagent) return sizes;
+    const { subagent, settled, ...sizes } = await rolloutHead(f.p);
+    if (subagent) continue;
+    // A session that is still starting has not written its AGENTS.md yet: use the one before it.
+    if (settled) return sizes;
+    pending ??= sizes;
   }
-  return null;
+  return pending;
 }
 
 /**

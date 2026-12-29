@@ -1,5 +1,5 @@
 // @ts-check
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { stateDir, updateConfig, writeAtomic } from './store.mjs';
 
@@ -16,6 +16,17 @@ const DAY = 86400_000;
 const RETRY_AFTER_FAILURE = 3600_000;
 const seenFile = () => join(stateDir(), 'seen-version');
 const updateFile = () => join(stateDir(), 'update.json');
+const fromFile = () => join(stateDir(), 'whatsnew-from');
+
+/** The version before the last announced upgrade, kept until `whatsnew` has shown what changed since. */
+function readFrom() {
+  try {
+    const v = readFileSync(fromFile(), 'utf8').trim();
+    return parts(v) ? v : null;
+  } catch {
+    return null;
+  }
+}
 
 /** @param {string} v @returns {[number, number, number]|null} */
 const parts = (v) => {
@@ -110,6 +121,14 @@ export function upgradeNote(current) {
   }
   if (!isNewer(current, seen)) return null;
   if (!markSeen(current)) return null; // it could not be remembered, so it would repeat on every run
+  const from = readFrom();
+  if (!from || isNewer(from, seen)) {
+    try {
+      writeAtomic(fromFile(), `${seen}\n`);
+    } catch {
+      /* whatsnew then shows the latest release only */
+    }
+  }
   return `limitcast is now ${current} (it was ${seen}). What changed: limitcast whatsnew`;
 }
 
@@ -121,10 +140,17 @@ export function upgradeNote(current) {
  */
 export function whatsNew(current, log = readChangelog()) {
   if (log === null) return `Release notes: ${RELEASES_URL}`;
-  const seen = readSeen();
+  const last = readSeen();
+  const from = readFrom();
+  const seen = from && (!last || isNewer(last, from)) ? from : last;
   let notes = notesSince(log, seen && !isNewer(seen, current) ? seen : null, current);
   if (!notes.length) notes = notesSince(log, null, current);
   markSeen(current); // read-only state: the notes still print
+  try {
+    rmSync(fromFile(), { force: true });
+  } catch {
+    /* read-only state */
+  }
   const shown = notes.slice(0, 5);
   const more =
     notes.length > shown.length

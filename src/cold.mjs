@@ -43,7 +43,7 @@ export function coldMessage(c) {
       : 'all at the new-token rate instead of the much cheaper cached one';
   return (
     `limitcast: this session sat idle for ${idle}, so its prompt cache has expired. Your message re-sends ${Math.round(c.tokens / 1000)}k tokens of context: ${cost}. ` +
-    'Send it again to go ahead, or run /compact first to shrink it.'
+    'Run /compact first to shrink it, or send it twice more to go ahead anyway.'
   );
 }
 

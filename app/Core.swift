@@ -100,27 +100,81 @@ struct CLI {
     return newest.map { root.appendingPathComponent($0).appendingPathComponent("bin/node").path }
   }
 
-  static func findNode() -> String? {
-    let fm = FileManager.default
-    return (nodeCandidates + [newestNvmNode()].compactMap { $0 }).first { fm.isExecutableFile(atPath: $0) }
+  /// The newest version folder under `root`, with `tail` after it.
+  static func newestVersion(_ root: String, _ tail: String) -> String? {
+    let versions = ((try? FileManager.default.contentsOfDirectory(atPath: root)) ?? []).filter { name in
+      (name.hasPrefix("v") ? name.dropFirst().first : name.first)?.isNumber == true
+    }
+    let newest = versions.sorted { $0.compare($1, options: .numeric) == .orderedAscending }.last
+    return newest.map { root + "/" + $0 + "/" + tail }
   }
 
-  /// Order: the path chosen in Settings, the checkout this app was built from, then installed copies.
-  static func find(override: String?, repo: String?, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> CLI? {
+  /// Folders where PATH and the common Node managers (fnm, volta, mise, pnpm, bun, asdf) keep commands.
+  static func searchDirs(env: [String: String] = ProcessInfo.processInfo.environment, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [String] {
+    let h = home.path
+    let data = env["XDG_DATA_HOME"].flatMap { $0.isEmpty ? nil : $0 } ?? h + "/.local/share"
+    func dirs(_ key: String, _ fallbacks: [String]) -> [String] {
+      (env[key].flatMap { $0.isEmpty ? nil : [$0] } ?? []) + fallbacks
+    }
+    var out = (env["PATH"] ?? "").split(separator: ":").map(String.init).filter { $0.hasPrefix("/") }
+    for fnm in dirs("FNM_DIR", [h + "/Library/Application Support/fnm", data + "/fnm", h + "/.fnm"]) {
+      out.append(fnm + "/aliases/default/bin")
+      if let v = newestVersion(fnm + "/node-versions", "installation/bin") { out.append(v) }
+    }
+    for volta in dirs("VOLTA_HOME", [h + "/.volta"]) { out.append(volta + "/bin") }
+    for mise in dirs("MISE_DATA_DIR", [data + "/mise"]) {
+      out.append(mise + "/shims")
+      if let v = newestVersion(mise + "/installs/node", "bin") { out.append(v) }
+    }
+    out += dirs("PNPM_HOME", [h + "/Library/pnpm", data + "/pnpm"])
+    for bun in dirs("BUN_INSTALL", [h + "/.bun"]) { out.append(bun + "/bin") }
+    for asdf in dirs("ASDF_DATA_DIR", [h + "/.asdf"]) {
+      out.append(asdf + "/shims")
+      if let v = newestVersion(asdf + "/installs/nodejs", "bin") { out.append(v) }
+    }
+    var seen = Set<String>()
+    return out.filter { seen.insert($0).inserted }
+  }
+
+  /// Node from the usual places, then the one that built the app, then PATH and the Node managers.
+  static func findNode(
+    built: String? = nil,
+    env: [String: String] = ProcessInfo.processInfo.environment,
+    home: URL = FileManager.default.homeDirectoryForCurrentUser
+  ) -> String? {
+    let fm = FileManager.default
+    let usual = nodeCandidates + [newestNvmNode(home: home)].compactMap { $0 }
+    if let found = usual.first(where: { fm.isExecutableFile(atPath: $0) }) { return found }
+    if let built, !built.isEmpty, fm.isExecutableFile(atPath: built) { return built }
+    return searchDirs(env: env, home: home).map { $0 + "/node" }.first { fm.isExecutableFile(atPath: $0) }
+  }
+
+  /// Order: the path chosen in Settings, the checkout this app was built from, the usual installed copies (which follow
+  /// upgrades), the CLI that built it, then PATH and the Node managers.
+  static func find(
+    override: String?,
+    repo: String?,
+    built: String? = nil,
+    node: String? = nil,
+    home: URL = FileManager.default.homeDirectoryForCurrentUser,
+    env: [String: String] = ProcessInfo.processInfo.environment
+  ) -> CLI? {
     let fm = FileManager.default
     func make(_ path: String) -> CLI? {
       guard fm.fileExists(atPath: path) else { return nil }
       if path.hasSuffix(".mjs") {
-        guard let node = findNode() else { return nil }
-        return CLI(executable: node, prefix: [path], describe: "node \(path)")
+        guard let runner = findNode(built: node, env: env) else { return nil }
+        return CLI(executable: runner, prefix: [path], describe: "node \(path)")
       }
       return fm.isExecutableFile(atPath: path) ? CLI(executable: path, describe: path) : nil
     }
     if let override, !override.isEmpty, let cli = make(override) { return cli }
     if let repo, !repo.isEmpty, let cli = make(repo + "/bin/limitcast.mjs") { return cli }
     var installed = ["/opt/homebrew/bin/limitcast", "/usr/local/bin/limitcast", home.path + "/.npm-global/bin/limitcast"]
-    if let node = newestNvmNode(home: home) { installed.append((node as NSString).deletingLastPathComponent + "/limitcast") }
+    if let nvm = newestNvmNode(home: home) { installed.append((nvm as NSString).deletingLastPathComponent + "/limitcast") }
     for path in installed { if let cli = make(path) { return cli } }
+    if let built, !built.isEmpty, let cli = make(built) { return cli }
+    for dir in searchDirs(env: env, home: home) { if let cli = make(dir + "/limitcast") { return cli } }
     return nil
   }
 
@@ -131,7 +185,9 @@ struct CLI {
     process.arguments = prefix + args
     var env = ProcessInfo.processInfo.environment
     let nodeDir = CLI.findNode().map { ($0 as NSString).deletingLastPathComponent }
-    let base = [nodeDir, "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"].compactMap { $0 }
+    // A shim from a Node manager needs the node beside it.
+    let ownDir = (executable as NSString).deletingLastPathComponent
+    let base = [nodeDir, "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", ownDir].compactMap { $0 }
     env["PATH"] = (base + [env["PATH"] ?? ""]).joined(separator: ":")
     for (key, value) in extra { env[key] = value }
     process.environment = env
@@ -311,15 +367,43 @@ private func selfTestCLI(_ check: (Bool, String) -> Void) {
   check(CLI.find(override: "", repo: nil, home: dir)?.executable != override.path, "an empty choice is ignored")
   check(CLI.find(override: dir.path + "/missing", repo: nil, home: dir)?.executable != dir.path + "/missing", "a missing choice falls through")
   check(found?.version() == "1.2.3", "version is the last word of --version")
+  let builder = dir.appendingPathComponent("builder")
+  try? Data("#!/bin/sh\necho 2.0.0\n".utf8).write(to: builder)
+  try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: builder.path)
+  check(CLI.find(override: override.path, repo: nil, built: builder.path, home: dir)?.executable == override.path, "Settings wins over the CLI that built the app")
+  let fallback = CLI.find(override: nil, repo: dir.path, home: dir, env: [:])
+  let withBuilder = CLI.find(override: nil, repo: dir.path, built: builder.path, home: dir, env: [:])
+  check(withBuilder?.executable == (fallback?.executable ?? builder.path), "the CLI that built the app follows the usual installs")
+  let dirs = CLI.searchDirs(env: ["PATH": "/on/path:relative"], home: dir)
+  check(dirs.first == "/on/path" && !dirs.contains("relative"), "absolute PATH folders are searched")
+  for tail in ["/Library/Application Support/fnm/aliases/default/bin", "/.volta/bin", "/.local/share/mise/shims", "/Library/pnpm", "/.bun/bin", "/.asdf/shims"] {
+    check(dirs.contains(dir.path + tail), "searches \(tail)")
+  }
+  try? fm.createDirectory(at: dir.appendingPathComponent(".fnm/node-versions/v22.1.0/installation/bin"), withIntermediateDirectories: true)
+  check(CLI.searchDirs(env: [:], home: dir).contains(dir.path + "/.fnm/node-versions/v22.1.0/installation/bin"), "searches fnm versions")
   let slow = dir.appendingPathComponent("slow")
   try? Data("#!/bin/sh\nsleep 30\n".utf8).write(to: slow)
   try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: slow.path)
   let stopped = CLI(executable: slow.path, describe: "slow").run([], timeout: 1)
   check(stopped.status == 124, "a command that hangs is stopped")
 
-  guard let script = ProcessInfo.processInfo.environment["LIMITCAST_SELFTEST_CLI"], let cli = CLI.find(override: script, repo: nil, home: dir) else {
+  let processEnv = ProcessInfo.processInfo.environment
+  guard let script = processEnv["LIMITCAST_SELFTEST_CLI"] else {
     print("selftest: skipped the real-command round trip (set LIMITCAST_SELFTEST_CLI, needs node)")
     return
+  }
+  let builtNode = processEnv["LIMITCAST_APP_NODE"]
+  if script.hasSuffix(".mjs"), CLI.findNode(built: builtNode) == nil {
+    print("selftest: Node could not be found, so the real-command round trip was skipped")
+    return
+  }
+  guard let cli = CLI.find(override: script, repo: nil, node: builtNode, home: dir) else {
+    print("selftest: skipped the real-command round trip (could not run \(script))")
+    return
+  }
+  try? Data().write(to: dir.appendingPathComponent("bin/limitcast.mjs"))
+  if CLI.findNode(built: builtNode) != nil {
+    check(CLI.find(override: nil, repo: dir.path, built: builder.path, node: builtNode, home: dir)?.prefix == [dir.path + "/bin/limitcast.mjs"], "the checkout wins over the CLI that built the app")
   }
   let state = dir.appendingPathComponent("state")
   try? fm.createDirectory(at: state, withIntermediateDirectories: true)

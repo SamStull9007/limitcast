@@ -48,6 +48,8 @@ export function installApp({ platform = process.platform, run = spawnSync, open 
     LIMITCAST_VERSION: version,
     LIMITCAST_APP_BUILD_DIR: join(stateDir(), 'app-build'),
     LIMITCAST_APP_DEST: `${join(homedir(), 'Applications')}:/Applications`,
+    LIMITCAST_APP_CLI: join(root, 'bin', 'limitcast.mjs'),
+    LIMITCAST_APP_NODE: process.execPath,
   };
   const built = run('/bin/zsh', [join(root, 'scripts', 'build-app.sh')], { env, encoding: 'utf8' });
   if (built.status !== 0) {
@@ -56,7 +58,7 @@ export function installApp({ platform = process.platform, run = spawnSync, open 
     return 1;
   }
   const lines = String(built.stdout).split('\n');
-  for (const line of lines) if (line.startsWith('Installed ') || line.startsWith('Could not')) log(line);
+  for (const line of lines) if (line.startsWith('Installed ') || line.startsWith('Could not') || line.startsWith('selftest: Node')) log(line);
   const installed = lines.find((l) => l.startsWith('Installed '))?.match(/^Installed (.+?) \(v/)?.[1];
   if (!installed) {
     error('Built the app but could not install it under ~/Applications or /Applications. Check that you can write to one of them.');

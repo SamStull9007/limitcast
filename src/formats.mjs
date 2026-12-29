@@ -2,7 +2,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stateDir } from './store.mjs';
-import { claudeRoot, codexRoot, grokRoot, jsonlLines, mtimeMs } from './usage.mjs';
+import { claudeRoot, codexRoot, grokAgentHostRoot, grokRoot, jsonlLines, mtimeMs } from './usage.mjs';
 
 /**
  * limitcast reads Claude Code's, Codex's and Grok's own log formats, which can change in any release.
@@ -59,7 +59,9 @@ export async function formatChecks() {
     );
   }
 
-  const grok = newest(grokRoot(), (n) => n === 'usage.json');
+  const legacy = newest(grokRoot(), (n) => n === 'usage.json');
+  const host = newest(grokAgentHostRoot(), (n) => n === 'usage.json');
+  const grok = host && (!legacy || mtimeMs(host) > mtimeMs(legacy)) ? host : legacy;
   if (grok) {
     let ok = false;
     try {

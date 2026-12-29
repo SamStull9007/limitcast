@@ -175,7 +175,7 @@ function money(n, currency) {
   return `${sym}${n.toFixed(2)}`;
 }
 
-const KINDS = new Set(['hold', 'budget', 'today', 'switch', 'default', 'cold']);
+const KINDS = new Set(['hold', 'budget', 'today', 'switch', 'default', 'cold', 'run', 'spend', 'type', 'duplicate']);
 const ACTION_ROWS = [
   ['hold', 'Held because a limit was close'],
   ['budget', 'Held a subagent over its budget'],
@@ -183,6 +183,10 @@ const ACTION_ROWS = [
   ['switch', 'Switched to a smaller model near a limit'],
   ['default', 'Chose a model for the task'],
   ['cold', 'Held a call that would rebuild a cold cache'],
+  ['run', 'Stopped a subagent past its per-run token cap'],
+  ['spend', 'Held a call at the session dollar cap'],
+  ['type', 'Held a subagent over its per-session type cap'],
+  ['duplicate', 'Held a duplicate subagent'],
 ];
 
 /** @param {number} m minutes */
@@ -361,7 +365,7 @@ function paceFigure(label, range, tokens) {
 
 /** @param {ReturnType<typeof overviewModel>} model */
 function contextCard(model) {
-  const { totals, start, insight } = model;
+  const { totals, start } = model;
   const tokens = finite(totals?.tokens);
   if (!start && !(tokens > 0))
     return card('All sessions', 'Estimated', '<p>Run <code>limitcast trim</code> once to record your starting context.</p>', 'context');
@@ -373,7 +377,7 @@ function contextCard(model) {
       'context',
     );
   }
-  const calls = finite(insight?.context?.calls);
+  const calls = finite(totals?.turns);
   const sessions = finite(totals?.sessions);
   const sub = `Claude context not sent again · ${calls} call${calls === 1 ? '' : 's'} · ${sessions} session${sessions === 1 ? '' : 's'}`;
   return `<article class="card metric" id="context"><header class="card-h"><h2>All sessions</h2><span class="mark">Estimated</span></header><p class="stat">${esc(fmtBig(tokens))}</p><p class="sub">${esc(sub)}</p><p class="fine">Every watched session. Estimated from characters / 4. This is not a causal measurement.</p>${start ? '' : '<p class="fine">Run <code>limitcast trim</code> once to record the controllable starting context.</p>'}</article>`;
@@ -561,7 +565,7 @@ function useCard(model, sources = [], project = null) {
     return card(
       'Tokens used',
       'Measured',
-      `<p class="sub">What Claude, Codex, and Grok consumed</p><p>This is usage, separate from context that was not sent again. No recorded activity does not prove a tool was unused.</p><div class="table"><table><thead><tr><th>Tool</th><th class="num">New input and cache writes</th><th class="num">Cached reads</th><th class="num">Output</th><th class="num">Active days</th></tr></thead><tbody>${rows}</tbody></table></div>`,
+      `<p class="sub">What Claude, Codex, and Grok consumed</p><p>This is usage, separate from context that was not sent again. No recorded activity does not prove a tool was unused.</p><div class="table"><table><thead><tr><th>Tool</th><th class="num">New input and cache writes</th><th class="num">Cached reads</th><th class="num">Output</th><th class="num">Active days (UTC)</th></tr></thead><tbody>${rows}</tbody></table></div>`,
       'use',
     );
   }
@@ -580,9 +584,9 @@ function useCard(model, sources = [], project = null) {
       ? `<p class="fine">Largest Claude project: ${esc(shortProject(project.name))}, ${esc(fmtBig(project.tokens))} new tokens, ${esc(String(Number.isFinite(project.share) ? project.share : 0))}% of this period.</p>`
       : '';
   return card(
-    'New tokens used',
+    'New tokens used by Claude',
     'Measured',
-    `<p class="sub">What the tools consumed in this period</p><p class="fine">New input, cache writes, and output. Cached reads are left out.</p>${rows}${top}<p class="fine">Counted from local transcripts. Codex and Grok have no figure for context not re-sent.</p>`,
+    `<p class="sub">What Claude consumed in this period</p><p class="fine">New input, cache writes, and output. Cached reads are left out.</p>${rows}${top}<p class="fine">Counted from local transcripts. Codex and Grok have no figure for context not re-sent.</p>`,
     'use',
   );
 }
@@ -598,13 +602,30 @@ function hiddenDays(model) {
   return `<table class="day-table"><thead><tr><th>Date</th><th>Context not sent again</th><th>Guard events</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
-/** Windows the Ghostty footer already shows from these same forecast rows. */
+/** Windows the Ghostty footer already shows from these same forecast rows. A fourth `true` shows the row only when it has a reading. */
 const LIMIT_ROWS = [
   ['claude', '5h', 'Claude · 5h'],
   ['claude', '7d', 'Claude · week'],
+  ['codex', '5h', 'Codex · 5h', true],
   ['codex', '7d', 'Codex · week'],
+  ['grok', '5h', 'Grok · 5h', true],
   ['grok', '7d', 'Grok · week'],
 ];
+
+/**
+ * The quota windows to draw, each with its forecast row when there is one.
+ * @template {{src?:string, win?:string, pct?:number}} R
+ * @param {R[]} list
+ * @param {boolean} grokCap whether the Grok week is spend against a local dollar cap; Grok 5h always is
+ */
+function limitRows(list, grokCap) {
+  return LIMIT_ROWS.flatMap(([src, win, label, optional]) => {
+    const row = list.find((r) => r?.src === src && r?.win === win);
+    if (optional && !Number.isFinite(row?.pct)) return [];
+    const cap = src === 'grok' && (win === '5h' || grokCap);
+    return [{ src, win, label: String(label), row, cap }];
+  });
+}
 
 /** @param {number} ms */
 function clockShort(ms) {
@@ -612,6 +633,14 @@ function clockShort(ms) {
   const day = d.toLocaleDateString('en', { weekday: 'short' });
   const hm = d.toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', hour12: false });
   return `${day} ${hm}`;
+}
+
+/** A past moment with its date, such as "Jun 14, 11:00". @param {number} ms */
+function dateClock(ms) {
+  const d = new Date(ms);
+  const day = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  const hm = d.toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', hour12: false });
+  return `${day}, ${hm}`;
 }
 
 /**
@@ -662,6 +691,7 @@ function extraRow(extra) {
 
 /**
  * Claude's 5-hour window, Claude extra spend, then the weekly window for Claude, Codex and Grok.
+ * Codex and Grok 5-hour windows appear only when they have a reading.
  * A missing reading stays blank. Extra usage is spend against the cap, not a saved-token total.
  * @param {{src?:string, win?:string, pct?:number, reset?:number, verdict?:string, wall?:number|null, today?:{budget:number, used:number}|null}[]} rows
  * @param {{grokCap?:boolean, grokNote?:string, extra?: ReturnType<typeof parseExtraUsage>}} [opt]
@@ -670,10 +700,9 @@ export function limitsHtml(rows, { grokCap = false, grokNote = '', extra = null 
   const list = Array.isArray(rows) ? rows : [];
   const head =
     '<div class="quota-h"><span>Quota window</span><span class="quota-consumed">Consumed</span><span>Remaining</span><span>Reset / runway</span></div>';
-  const lines = LIMIT_ROWS.map(([src, win, label]) => {
-    const row = list.find((r) => r?.src === src && r?.win === win);
+  const lines = limitRows(list, grokCap).map(({ src, win, label, row, cap }) => {
     const missing = src === 'grok' && win === '7d' ? grokNote : '';
-    return quotaRow(row, label, src === 'grok' && grokCap, missing);
+    return quotaRow(row, label, cap, missing);
   });
   lines.splice(2, 0, extraRow(extra));
   return `<section class="quota" id="windows">${head}${lines.join('')}</section>`;
@@ -689,12 +718,13 @@ const TOOL_NAME = { claude: 'Claude', codex: 'Codex', grok: 'Grok' };
 export function bindHtml(binding, hits = []) {
   const line = binding || 'No window is on pace to run out.';
   const list = Array.isArray(hits) ? hits : [];
-  const shown = list.slice(0, 4);
+  const at = (/** @type {{at?:number}|undefined} */ h) => (Number.isFinite(h?.at) ? /** @type {number} */ (h?.at) : -Infinity);
+  const shown = [...list].sort((a, b) => (at(a) === at(b) ? 0 : at(b) > at(a) ? 1 : -1)).slice(0, 4);
   const items = shown
     .map((h) => {
       if (!h) return '';
       const who = `${TOOL_NAME[/** @type {'claude'} */ (h.src)] ?? h.src ?? 'window'} ${h.win === '7d' ? 'week' : (h.win ?? '')}`;
-      const when = Number.isFinite(h.at) ? clockShort(/** @type {number} */ (h.at)) : 'an unknown time';
+      const when = Number.isFinite(h.at) ? dateClock(/** @type {number} */ (h.at)) : 'an unknown time';
       const warned = Number.isFinite(h.warnedAt) ? h.warnedAt : null;
       const minutes = Number.isFinite(h.at) && warned != null ? Math.round(/** @type {number} */ (h.at - warned) / 60_000) : null;
       const lead = h.unseen
@@ -830,11 +860,12 @@ export function menuDocument(model, windows = {}, { dashboardHref = 'dashboard.h
     `<p class="kicker">${esc(kicker)}</p><p class="hero">${esc(value)}</p>${when ? `<p class="when">${esc(when)}</p>` : ''}${note ? `<p class="delta">${esc(note)}</p>` : ''}`;
   const rows = Array.isArray(windows.rows) ? windows.rows : [];
   const hot = rows.some((r) => r && (r.verdict === 'AT_RISK' || r.verdict === 'HIT' || r.verdict === 'NEAR'));
-  const quotas = LIMIT_ROWS.map(([src, win, label]) => {
-    const row = rows.find((r) => r?.src === src && r?.win === win);
-    const missing = src === 'grok' && win === '7d' ? windows.grokNote || '' : '';
-    return menuQuota(row, label.replace(' · ', ' '), src === 'grok' && Boolean(windows.grokCap), missing);
-  }).join('');
+  const quotas = limitRows(rows, Boolean(windows.grokCap))
+    .map(({ src, win, label, row, cap }) => {
+      const missing = src === 'grok' && win === '7d' ? windows.grokNote || '' : '';
+      return menuQuota(row, label.replace(' · ', ' '), cap, missing);
+    })
+    .join('');
   const extra = windows.extra;
   const extraLine =
     extra && extra.limit > 0
@@ -848,7 +879,11 @@ export function menuDocument(model, windows = {}, { dashboardHref = 'dashboard.h
       return `<div class="src"><span>${esc(s.label)}</span><span class="meter" aria-hidden="true"><i style="width:${width}%"></i></span><span>${esc(fmtBig(finite(s.tokens)))}</span></div>`;
     })
     .join('');
-  const activity = bars ? `<h2>New tokens</h2>${bars}<p class="fine">Counted from local transcripts. Cached reads are left out.</p>` : '';
+  const days = finite(model.days, 7) || 7;
+  const period = days === 1 ? 'last day' : `last ${days} days`;
+  const activity = bars
+    ? `<h2>${esc(`Claude new tokens · ${period}`)}</h2>${bars}<p class="fine">Counted from local Claude transcripts. Cached reads are left out.</p>`
+    : '';
   return menuPage(
     `<div class="menu-scroll"><p class="brand"><span class="logo" aria-hidden="true">L</span>limitcast</p><p class="lead">Claude context that later calls did not send again.</p><p class="banner${hot ? ' hot' : ''}">${esc(windows.binding || 'No window is on pace to run out.')}</p>${spanInputs(span)}<div class="picks"><label for="span-today">Today</label><label for="span-week">7 days</label><label for="span-month">Month</label><label for="span-year">Year</label></div><section class="span today">${hero('Today', todayValue, todayWhen)}</section><section class="span week">${hero('Last 7 days', fmtBig(weekSum), spanOf(strip, 7))}</section><section class="span month">${hero(pace.month ? monthName(pace.month.from) : 'This month', monthValue, monthWhen, paceSentence(pace))}</section><section class="span year">${hero(pace.ytd ? String(new Date(pace.ytd.from).getFullYear()) : asOf == null ? 'This year' : String(new Date(asOf).getFullYear()), yearValue, yearWhen)}</section>${miniChart(strip)}<p class="fine">Estimate for Claude only, from characters / 4. This is not a causal measurement.</p><h2>Limits</h2>${quotas}${extraLine}${activity}</div>${open}`,
   );
@@ -886,6 +921,10 @@ export function overviewHtml(model, windows = {}) {
   const chart = `<article class="card chart-card"><header class="card-h"><h2>Last 26 weeks</h2></header>${areaChart(strip)}</article>`;
   const guard = guardCard(view, opt.guard);
   const use = useCard(view, opt.sources, opt.project);
+  const claudeBars = Array.isArray(opt.sources) && opt.sources.length > 0;
+  const useLead = claudeBars
+    ? 'Guard actions are counts. The bars are tokens Claude used.'
+    : 'Guard actions are counts. The bars are tokens the tools used.';
   const copy = (/** @type {string} */ html) => html.replace(/ id="[^"]+"/g, '');
   const head = (/** @type {string} */ title, /** @type {string} */ extra = '') =>
     `<header class="top"><div class="top-title"><h1>${esc(title)}</h1><p class="when">${esc(today)}</p></div><div class="top-side"><a class="to-menu" href="menu.html">Menu</a><span class="rangebar"><span class="pill">${esc(windowLabel)}</span>${range}</span>${extra}</div></header>`;
@@ -896,12 +935,12 @@ export function overviewHtml(model, windows = {}) {
   const dayLead = 'Each square and each point is one local day.';
   const days = `<div class="split">${heat}${chart}</div>`;
   return [
-    `<section class="pane pane-overview" id="overview">${head('Overview', runLabel)}${block('Usage limits', '', '', `${limits}${bound}`)}${block('Context not sent again', 'Estimated', monthLead, pace, 'pace')}${block(weekTitle, '', weekLead, period)}${block('Other readings', '', otherLead, `<div class="metric-row rest">${start}${ring}${forecast}</div>`)}${block('Day by day', '', dayLead, days)}${block('Guard and tokens used', '', 'Guard actions are counts. The bars are tokens the tools used.', `<div class="grid two">${guard}${use}</div>`)}${hiddenDays(view)}</section>`,
+    `<section class="pane pane-overview" id="overview">${head('Overview', runLabel)}${block('Usage limits', '', '', `${limits}${bound}`)}${block('Context not sent again', 'Estimated', monthLead, pace, 'pace')}${block(weekTitle, '', weekLead, period)}${block('Other readings', '', otherLead, `<div class="metric-row rest">${start}${ring}${forecast}</div>`)}${block('Day by day', '', dayLead, days)}${block('Guard and tokens used', '', useLead, `<div class="grid two">${guard}${use}</div>`)}${hiddenDays(view)}</section>`,
     `<section class="pane pane-windows">${head('Limits')}<p class="legend"><span class="tag">Used</span> plan windows and extra spend.</p>${copy(limits)}</section>`,
     `<section class="pane pane-context">${head('Context')}<p class="legend"><span class="tag tag-est">Estimated</span> Claude context that later calls did not send again. This is not a causal measurement.</p>${block('Context not sent again', 'Estimated', monthLead, copy(pace))}${block('All sessions', '', 'Every watched session, not only this year.', `<div class="metric-row metric-pair">${context}${copy(period)}</div>`)}${block('Day by day', '', dayLead, copy(days))}</section>`,
     `<section class="pane pane-forecast">${head('Forecast')}${block('Warnings before a limit', '', 'How often a warning came before the limit, from saved readings.', `${copy(bound)}${copy(forecast)}`)}</section>`,
     `<section class="pane pane-guard">${head('Guard')}${block('Guard actions', '', 'Counts only. These are not tokens.', copy(guard))}</section>`,
-    `<section class="pane pane-use">${head('New tokens')}${block('Tokens the tools used', '', 'Separate from context that was not sent again.', copy(use))}</section>`,
+    `<section class="pane pane-use">${head('New tokens')}${block(claudeBars ? 'Tokens Claude used' : 'Tokens the tools used', '', 'Separate from context that was not sent again.', copy(use))}</section>`,
   ].join('');
 }
 

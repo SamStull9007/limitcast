@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { forecastAll, oneClaudeAccount } from './forecast.mjs';
-import { getGrokBudget, grokSamples } from './grok.mjs';
+import { getGrokBudget, grokQuotaSamples, grokSamples } from './grok.mjs';
 import { guardDecision } from './guard.mjs';
 import { bindingLine, lineText } from './hints.mjs';
 import { usageJson } from './report.mjs';
@@ -53,7 +53,7 @@ export async function statusSnapshot(now) {
   const hold = guardDecision('Task', forecasts, now, 30);
   return {
     summary: lineText(forecasts, when),
-    advice: bindingLine(forecasts, getGrokBudget(), when),
+    advice: bindingLine(forecasts, getGrokBudget(), when, grokQuotaSamples(now).length > 0),
     claudeSubagents: hold ? { advisable: false, reason: hold } : { advisable: true, reason: null },
     windows: forecasts.map((f) => ({
       tool: f.src,

@@ -155,12 +155,18 @@ export function setBudget(pct) {
   updateConfig((cfg) => ({ ...cfg, subagentBudget: pct }));
 }
 
+/**
+ * One spelling for the default subagent type: Grok Build calls it generalPurpose, Claude Code and Grok general-purpose.
+ * @param {string} type
+ */
+export const canonicalType = (type) => (/^general[-_ ]?purpose$/i.test(type.trim()) ? 'general-purpose' : type.trim());
+
 /** @returns {Map<string, number>} how many of each subagent type one session may start */
 function normalizedTypeCaps(raw) {
   const caps = new Map();
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return caps;
   for (const [type, count] of Object.entries(raw)) {
-    const key = type.trim().toLowerCase();
+    const key = canonicalType(type).toLowerCase();
     if (key && typeof count === 'number' && count >= 1 && count <= 100) {
       // Older versions could store conflicting aliases. Keep the stricter cap until it is explicitly changed.
       caps.set(key, Math.min(caps.get(key) ?? count, count));
@@ -185,7 +191,7 @@ export function getTypeCaps() {
 export function setTypeCap(type, count) {
   updateConfig((cfg) => {
     const caps = normalizedTypeCaps(cfg.subagentTypeCaps);
-    const key = type.trim().toLowerCase();
+    const key = canonicalType(type).toLowerCase();
     if (count === null) caps.delete(key);
     else caps.set(key, count);
     return { ...cfg, subagentTypeCaps: Object.fromEntries(caps) };
@@ -205,6 +211,22 @@ export function getRunCap() {
 /** @param {number|null} tokens */
 export function setRunCap(tokens) {
   updateConfig((cfg) => ({ ...cfg, subagentRunTokens: tokens }));
+}
+
+/**
+ * The transcript of the subagent a tool hook fired in. Claude Code's PreToolUse names the subagent in `agent_id`
+ * but reports the main session's `transcript_path`; the subagent's own file sits beside it under subagents/.
+ * @param {any} hook
+ * @returns {unknown}
+ */
+export function subagentTranscript(hook) {
+  if (typeof hook?.agent_transcript_path === 'string') return hook.agent_transcript_path;
+  const path = hook?.transcript_path ?? hook?.transcriptPath;
+  const id = hook?.agent_id;
+  if (typeof path !== 'string' || typeof id !== 'string' || !/^[\w-]+$/.test(id)) return path;
+  if (/[/\\]subagents[/\\]/.test(path) || !path.endsWith('.jsonl')) return path;
+  const name = id.startsWith('agent-') ? id : `agent-${id}`;
+  return join(path.slice(0, -'.jsonl'.length), 'subagents', `${name}.jsonl`);
 }
 
 /**

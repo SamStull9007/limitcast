@@ -9,6 +9,10 @@ const ACTIONS = {
   switch: 'Tight-window model changes',
   default: 'Per-type model choices',
   cold: 'Cold-cache holds',
+  run: 'Per-run token-cap stops',
+  spend: 'Session dollar-cap holds',
+  type: 'Per-session type-cap holds',
+  duplicate: 'Duplicate subagent holds',
 };
 
 /** Totals without prompts, projects, paths, account names or session IDs.

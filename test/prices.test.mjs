@@ -138,7 +138,7 @@ test('the burn report shows API-equivalent dollars for Claude, a dash for tools 
   assert.match(md, /\| codex \| 4\.0M \| 0 \| 0 \| 67% \| - \|/);
   assert.match(
     md,
-    /\*\*API-equivalent cost: \$6\.00\*\* at list prices for Claude and Grok models, not what a subscription charges\. 4\.0M tokens on other models are not counted\./,
+    /\*\*API-equivalent cost: \$6\.00\*\* at list prices for Claude, Grok and OpenAI models, not what a subscription charges\. 4\.0M tokens on other models are not counted\./,
   );
   assert.match(md, /## By model[\s\S]*\| claude-sonnet-5-5 \| 1\.0M \| 17% \| \$2\.00 \|/);
   assert.match(md, /\| grok-4\.6-build \| 1\.0M \| 17% \| \$4\.00 \|/);

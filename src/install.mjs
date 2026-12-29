@@ -161,7 +161,7 @@ function installSettings(
     upsertHook(
       codex,
       'PostToolUse',
-      { matcher: 'Bash|mcp__.*', hooks: [{ type: 'command', command: `${self} tool-check --src codex`, timeout: 10 }] },
+      { matcher: 'Bash|view_image|mcp__.*', hooks: [{ type: 'command', command: `${self} tool-check --src codex`, timeout: 10 }] },
       isToolCheck,
     );
     removeHooks(codex, 'PreToolUse', isToolLimit);

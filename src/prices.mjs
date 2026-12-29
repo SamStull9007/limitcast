@@ -19,6 +19,10 @@ import { stateDir } from './store.mjs';
  * @type {Record<string, Price>}
  */
 export const PRICES = {
+  // Claude 5.2/5.6 rows read 2026-12-29 from platform.claude.com/docs/en/about-claude/pricing.
+  'claude-fable-5-2': { input: 8, output: 40, readX: 0.025 },
+  'claude-opus-5-6': { input: 4, output: 20, readX: 0.05 },
+  'claude-sonnet-5-6': { input: 2, output: 10, readX: 0.05 },
   'claude-fable-5-1': { input: 10, output: 50, readX: 0.025 },
   'claude-opus-5-5': { input: 4, output: 20, readX: 0.05 },
   'claude-sonnet-5-5': { input: 2, output: 10, readX: 0.05 },
@@ -33,6 +37,11 @@ export const PRICES = {
   // OpenAI (Codex): cached input is listed in $/1M and a Codex log records no cache writes. Above 272k prompt tokens the whole
   // request bills 2x input and cache rates and 1.5x output. gpt-5.6-sol's price is promotional until 2026-11-30.
   // `codex-auto-review` is a routing alias OpenAI lists no price for, so it stays unpriced.
+  // Read 2026-12-29 from developers.openai.com/api/docs/pricing (Standard rates).
+  'gpt-6.3-astra': { input: 8, output: 40, readX: 0.05, over: { above: 272_000, input: 16, output: 60 } },
+  'gpt-6.2-sol': { input: 2, output: 10, readX: 0.05, over: { above: 272_000, input: 4, output: 15 } },
+  'gpt-6.1-terra': { input: 1, output: 5, readX: 0.05, over: { above: 272_000, input: 2, output: 7.5 } },
+  'gpt-6-luna': { input: 0.1, output: 0.5, readX: 0.1, over: { above: 272_000, input: 0.2, output: 0.75 } },
   'gpt-6.1-sol': { input: 2, output: 10, readX: 0.05, over: { above: 272_000, input: 4, output: 15 } },
   'gpt-5.6-sol': { input: 4, output: 20, readX: 0.1, over: { above: 272_000, input: 8, output: 30 } },
 };
@@ -70,14 +79,15 @@ export function priceFor(model, table) {
 
 /**
  * API-equivalent dollars of one model call, or null when its model has no price.
- * @param {{model?:string, input:number, cacheWrite:number, cacheWrite1h?:number, cacheRead:number, output:number, costUsd?:number}} u
+ * @param {{model?:string, input:number, cacheWrite:number, cacheWrite1h?:number, cacheRead:number, output:number, costUsd?:number, modelCalls?:number}} u
  * @param {Record<string, Price>} [table]
  */
 export function callCost(u, table = priceTable()) {
   if (typeof u.costUsd === 'number' && Number.isFinite(u.costUsd)) return u.costUsd; // the tool's own record of this usage
   const base = priceFor(u.model, table);
   if (!base) return null;
-  const p = base.over && u.input + u.cacheWrite + u.cacheRead > base.over.above ? { ...base, ...base.over } : base;
+  const calls = u.modelCalls && u.modelCalls > 1 ? u.modelCalls : 1;
+  const p = base.over && (u.input + u.cacheWrite + u.cacheRead) / calls > base.over.above ? { ...base, ...base.over } : base;
   const w1h = Math.min(u.cacheWrite1h ?? 0, u.cacheWrite);
   const w5m = u.cacheWrite - w1h;
   const write5 = p.writeX ?? WRITE_5M;

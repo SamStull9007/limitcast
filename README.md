@@ -125,7 +125,7 @@ See the [optimizer guide](docs/optimizer.md).
 | --- | --- | --- | --- |
 | Runout forecast | Status-line readings | Session logs, no hook needed | Dollar budget or opt-in weekly usage |
 | Subagent guard | Yes | Yes, after you approve the hook | Yes, with a budget or weekly usage |
-| Subagent receipts | Share of the 5-hour window | API-equivalent dollars | API-equivalent dollars |
+| Subagent receipts | Share of the 5-hour window | API-equivalent dollars | API-equivalent dollars where Grok records subagent usage |
 | Model pinning | `subagent-model` | Not available | `subagent-model` with a Grok model id |
 | Context trim | `trim` | `trim --codex` | `trim --grok` |
 | Burn report | Yes | Yes | Yes |

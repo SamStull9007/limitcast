@@ -18,5 +18,7 @@
   <key>NSHighResolutionCapable</key><true/>
   <key>NSHumanReadableCopyright</key><string>MIT License. Everything stays on this Mac.</string>
   <key>LimitcastRepo</key><string></string>
+  <key>LimitcastCLI</key><string></string>
+  <key>LimitcastNode</key><string></string>
 </dict>
 </plist>

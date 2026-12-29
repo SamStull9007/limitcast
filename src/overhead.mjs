@@ -81,6 +81,12 @@ export function recordOverhead(cur, host = 'claude') {
     saveOverhead({ first: cur, last: cur }, host);
     return null;
   }
+  // Older versions recorded Codex before its AGENTS.md was written. Replace that reading without an alert.
+  const agents = 'Instruction files|AGENTS.md';
+  if (host === 'codex' && s.last.items?.[agents] === 0 && cur.items[agents] > 0) {
+    saveOverhead({ first: s.first, last: cur }, host);
+    return { delta: 0, grew: [], alert: false };
+  }
   if (cur.at === s.last.at) return { delta: 0, grew: [], alert: false };
   const d = drift(s.last, cur);
   saveOverhead({ first: s.first, last: cur }, host);

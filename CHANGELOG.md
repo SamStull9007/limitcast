@@ -3,6 +3,15 @@
 ## Unreleased
 
 - The Claude, Codex, and Grok plugins use the current Limitcast mark: a lime L in a usage gauge.
+- Grok Build: the dollar budget, `trim --grok` and `doctor` read Grok Build's session data. Turns without a recorded cost are estimated per model call. `trim --grok` leaves servers on when usage history is missing or incomplete, and no longer shows a stale starting-context size.
+- `budget run` now stops Claude Code subagents past the cap. It finds the subagent's own transcript from `agent_id`.
+- `budget type` counts Claude Code and Grok spawns that name no type, and Grok Build's `generalPurpose`, as `general-purpose`.
+- Tool limits: HubSpot tools without a `limit` argument are left alone, Grok reads of short files go through, and Codex `view_image` holds only images over 200 KB. Claude's hooks stand down when Grok runs them.
+- Prices for Claude Fable 5.2, Opus 5.6 and Sonnet 5.6, and for GPT-6.3 Astra, GPT-6.2 Sol, GPT-6.1 Terra and GPT-6 Luna.
+- The Codex starting-context alert waits until Codex has written its AGENTS.md size. A recovered Grok usage failure clears its status-line warning.
+- Dashboard: shows the Codex and Grok 5-hour windows, counts per-run, spend, type and duplicate holds, lists the newest limit hits with dates, and corrects the All sessions and New tokens cards. `results --html --out FILE` writes only that file.
+- Mac app: the window shows the latest refresh, changing the dashboard or summary period refreshes at once, and the app finds limitcast in more install locations.
+- `whatsnew` after an upgrade notice covers every release since. The cold-cache hold says how to go ahead and counts each pause once.
 
 ## 0.26.4 — 2026-12-20
 

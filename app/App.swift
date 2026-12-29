@@ -50,6 +50,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
   var settingsWindow: NSWindow?
   var timer: Timer?
   var refreshing = false
+  /// Set when the dashboard period or summary span changed during a refresh, so the pages are drawn again after it.
+  var refreshAgain = false
   var lastRefresh = Date.distantPast
   var cliCache: CLI?
   var statusTimer: Timer?
@@ -66,6 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
     model.cliProvider = { [unowned self] in self.cli() }
     model.menuBarHidden = { [unowned self] in self.defaults.bool(forKey: "showMenuBar") && self.statusItem != nil && !self.statusItemVisible }
     model.onPrefsChanged = { [unowned self] in self.applyPrefs() }
+    model.onPagesChanged = { [unowned self] in self.pagesChanged() }
     buildMenu()
     buildMainWindow()
     buildPopover()
@@ -74,7 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
     loadMenu()
     // With the window turned off at launch there must still be a way in: the Dock or the menu bar item.
     if defaults.bool(forKey: "openWindow") { showMain() }
-    refresh(reloadMain: true, announce: false)
+    refresh(announce: false)
     testHooks()
   }
 
@@ -86,7 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
   }
 
   func applicationDidBecomeActive(_ notification: Notification) {
-    if Date().timeIntervalSince(lastRefresh) > 300 { refresh(reloadMain: true, announce: false) }
+    if Date().timeIntervalSince(lastRefresh) > 300 { refresh(announce: false) }
   }
 
   // MARK: command line
@@ -94,7 +97,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
   func cli() -> CLI? {
     if let cliCache { return cliCache }
     let repo = Bundle.main.object(forInfoDictionaryKey: "LimitcastRepo") as? String
-    cliCache = CLI.find(override: defaults.string(forKey: "cliPath"), repo: repo)
+    let built = Bundle.main.object(forInfoDictionaryKey: "LimitcastCLI") as? String
+    let node = Bundle.main.object(forInfoDictionaryKey: "LimitcastNode") as? String
+    cliCache = CLI.find(override: defaults.string(forKey: "cliPath"), repo: repo, built: built, node: node)
     return cliCache
   }
 
@@ -129,11 +134,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
           guard let self else { return }
           // Nobody is looking at the window or the summary: skip the work. Opening either one refreshes.
           guard self.window.isVisible || self.popover.isShown else { return }
-          self.refresh(reloadMain: true, announce: false)
+          self.refresh(announce: false)
         }
       }
     }
     if dock { NSApp.activate() }
+  }
+
+  /// The dashboard period or the summary's opening span changed: draw both pages again with the new choice.
+  func pagesChanged() {
+    if refreshing { refreshAgain = true } else { refresh(announce: false, keepMenuPlace: false) }
   }
 
   // MARK: windows
@@ -209,7 +219,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
       }
     }
     NSApp.activate()
-    refresh(reloadMain: false, announce: false)
+    refresh(announce: false)
   }
 
   @objc func showSettings() {
@@ -338,7 +348,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
 
   func loadMenu(keepPlace: Bool = false) {
     guard fileExists(menuURL) else { return }
-    if keepPlace { reload(popoverWeb, menuURL, guard: popGuard) } else { load(popoverWeb, menuURL) }
+    if keepPlace { reload(popoverWeb, menuURL, guard: popGuard) } else { popGuard.restore = nil; load(popoverWeb, menuURL) }
   }
 
   func showMessage(_ text: String) {
@@ -348,10 +358,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
 
   // MARK: refresh
 
-  @objc func refreshAction() { refresh(reloadMain: true, announce: true) }
+  @objc func refreshAction() { refresh(announce: true) }
 
-  /// Ask the CLI to rewrite the pages, then show them. `announce`: tell the user if it failed.
-  func refresh(reloadMain: Bool, announce: Bool) {
+  /// Ask the CLI to rewrite the pages, then show them both. `announce`: tell the user if it failed.
+  func refresh(announce: Bool, keepMenuPlace: Bool = true) {
     if refreshing { return }
     guard let cli = cli() else {
       if !fileExists(dashboardURL) {
@@ -375,8 +385,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
             let formatter = DateFormatter()
             formatter.timeStyle = .short
             self.window.subtitle = "Updated " + formatter.string(from: self.lastRefresh)
-            self.loadMenu(keepPlace: true)
-            if reloadMain { self.loadDashboard(keepPlace: true) }
+            self.loadMenu(keepPlace: keepMenuPlace)
+            self.loadDashboard(keepPlace: true)
           } else {
             self.window.subtitle = "Could not refresh"
             if announce {
@@ -385,6 +395,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
               alert.informativeText = String(result.output.prefix(500))
               alert.runModal()
             }
+          }
+          if self.refreshAgain {
+            self.refreshAgain = false
+            self.refresh(announce: false, keepMenuPlace: false)
           }
         }
       }
@@ -544,7 +558,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSToolbarDelegate {
         MainActor.assumeIsolated {
           let setup = "(() => { document.getElementById('\(pane)').checked = true; const sc = [...document.querySelectorAll('*')].find(x => x !== document.body && x !== document.documentElement && x.scrollHeight > x.clientHeight + 50 && x.clientHeight > 0 && ['auto','scroll'].includes(getComputedStyle(x).overflowY)); if (sc) sc.scrollTop = 120; return sc ? 'scrollable' : 'none'; })()"
           self.mainWeb.evaluateJavaScript(setup) { first, _ in
-            MainActor.assumeIsolated { self.refresh(reloadMain: true, announce: false) }
+            MainActor.assumeIsolated { self.refresh(announce: false) }
             DispatchQueue.main.asyncAfter(deadline: .now() + 9) {
               MainActor.assumeIsolated {
                 self.mainWeb.evaluateJavaScript("JSON.stringify({ pane: document.querySelector('input[name=pane]:checked').id, scrolled: [...document.querySelectorAll('*')].filter(x => x.scrollTop > 0).map(x => x.scrollTop) })") { after, _ in

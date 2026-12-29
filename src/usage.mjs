@@ -8,9 +8,11 @@ import { stateDir, writeAtomic } from './store.mjs';
 /**
  * One model response's token usage.
  * @typedef {{t:number, src:'claude'|'codex'|'grok'|'gemini', session:string, project:string, model:string, sidechain:boolean,
- *   input:number, cacheWrite:number, cacheWrite1h?:number, cacheRead:number, output:number, entry?:string, costUsd?:number}} Usage
+ *   input:number, cacheWrite:number, cacheWrite1h?:number, cacheRead:number, output:number, entry?:string, costUsd?:number,
+ *   modelCalls?:number}} Usage
  *   entry: how Claude Code was launched (cli, sdk-py, ...); cacheWrite1h: the part of cacheWrite that used the 1-hour cache;
- *   costUsd: dollars the tool itself recorded for this record (Grok's costUsdTicks), preferred over re-pricing it
+ *   costUsd: dollars the tool itself recorded for this record (Grok's costUsdTicks), preferred over re-pricing it;
+ *   modelCalls: how many model calls a summed Grok turn holds, so pricing picks the tier of one average call
  */
 
 export const claudeRoot = () => join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects');
@@ -167,7 +169,10 @@ export function grokUsage(ledger, session, project, sidechain = false) {
     const model = turn.primaryModelId ?? Object.keys(turn.modelUsage ?? {})[0] ?? '';
     // A Grok record is a whole turn (up to dozens of model calls). Re-pricing its summed tokens would apply the
     // above-200k long-context tier to the turn, overstating cost by about 1.8x, so carry Grok's own recorded cost.
-    const ticks = Number(turn.costUsdTicks);
+    // Grok Build records no cost: keep the call count so the tier is chosen for one average call.
+    const ticks = turn.costUsdTicks == null ? NaN : Number(turn.costUsdTicks);
+    const priced = Number.isFinite(ticks) && ticks >= 0;
+    const calls = Number(turn.modelCalls);
     out.push({
       t,
       src: 'grok',
@@ -179,7 +184,7 @@ export function grokUsage(ledger, session, project, sidechain = false) {
       cacheWrite,
       cacheRead,
       output,
-      ...(Number.isFinite(ticks) && ticks >= 0 ? { costUsd: ticks / 1e10 } : {}),
+      ...(priced ? { costUsd: ticks / 1e10 } : Number.isFinite(calls) && calls > 1 ? { modelCalls: calls } : {}),
     });
   }
   return out;
@@ -227,7 +232,7 @@ function grokLedgers(root, since) {
  * @param {string} root
  * @param {number} since
  */
-function grokAgentHostLedgers(root, since) {
+export function grokAgentHostLedgers(root, since) {
   if (!existsSync(root)) return [];
   /** @type {{file:string, session:string, project:string, sidechain:boolean, parent?:string}[]} */
   const out = [];

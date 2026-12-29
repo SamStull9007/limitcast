@@ -125,6 +125,7 @@ import {
   setSubagentModel,
   setTodayHold,
   setTypeCap,
+  subagentTranscript,
   subagentUsage,
   validModel,
   windowStart,
@@ -252,6 +253,13 @@ const hookHost = () => {
   const s = flag('--src');
   return s === 'codex' || s === 'grok' ? s : 'claude';
 };
+/**
+ * Grok also runs the hooks in Claude Code's settings. Grok has its own limitcast hooks, so a Claude hook that
+ * receives Grok's camelCase payload stands down.
+ * @param {any} hook
+ */
+const claudeHookInGrok = (hook) =>
+  hookHost() === 'claude' && (hook?.sessionId !== undefined || hook?.hookEventName !== undefined || hook?.transcriptPath !== undefined);
 /** Grok writes a finished subagent's usage after its stop hook ran: log the receipts parked at the stop. Never throws. */
 const settleGrokReceipts = () => {
   try {
@@ -363,7 +371,7 @@ if (cmd === '_optimize-hook') {
   else if (args.includes('--json')) console.log(JSON.stringify(rows, null, 2));
   else {
     console.log(rows.length ? table(rows) : 'No data yet. Run `limitcast install`, then send a message in Claude Code, Codex or Grok.');
-    const binds = bindingLine(rows, getGrokBudget(), clock);
+    const binds = bindingLine(rows, getGrokBudget(), clock, grokQuotaSamples(now).length > 0);
     if (binds) console.log(`\n${binds}`);
     // the other Claude accounts limitcast has current readings for (the table shows the latest one).
     for (const a of accountForecasts(load(now - KEEP_MS), now).slice(1))
@@ -486,7 +494,7 @@ if (cmd === '_optimize-hook') {
   try {
     const hook = JSON.parse(readStdin());
     const host = hookHost();
-    if (process.env.LIMITCAST_ALLOW === '1') process.exit(0);
+    if (process.env.LIMITCAST_ALLOW === '1' || claudeHookInGrok(hook)) process.exit(0);
     const sid = String(hook.session_id ?? hook.sessionId ?? '');
     const big = largePrompt(hook?.prompt);
     if (big && firstLarge(sid, big.hash)) {
@@ -521,6 +529,7 @@ if (cmd === '_optimize-hook') {
     if (c && last && step) {
       logBlock({
         t: now,
+        operation: `cold:${last.t}`, // both holds of one pause count once
         kind: 'cold',
         src: 'claude',
         win: '5h',
@@ -554,8 +563,9 @@ if (cmd === '_optimize-hook') {
   if (process.env.LIMITCAST_ALLOW === '1') process.exit(0);
   try {
     const hook = JSON.parse(readStdin());
+    if (claudeHookInGrok(hook)) process.exit(0);
     // A subagent past its own token cap stops on the next tool, including Read and Grep before the run-budget hook is loaded.
-    const runCap = runCapReason(hook?.transcript_path ?? hook?.transcriptPath);
+    const runCap = runCapReason(subagentTranscript(hook));
     if (runCap) {
       const host = hookHost();
       logBlock({
@@ -578,7 +588,7 @@ if (cmd === '_optimize-hook') {
     if (host === 'grok') settleGrokReceipts();
     const name = String(hook?.tool_name ?? hook?.toolName ?? '');
     const stats = host === 'claude' ? loadToolStats() : loadLiveStats(host);
-    const d = name ? toolLimitDecision(name, hook?.tool_input ?? hook?.toolInput, stats, { host, rewrite: host !== 'codex' }) : null;
+    const d = name ? toolLimitDecision(name, hook?.tool_input ?? hook?.toolInput, stats, { host, rewrite: host !== 'codex', cwd: hook?.cwd }) : null;
     const opId = hook?.tool_use_id ?? hook?.toolUseId;
     if (d && 'deny' in d) {
       logBlock({
@@ -626,7 +636,8 @@ if (cmd === '_optimize-hook') {
   if (process.env.LIMITCAST_ALLOW === '1') process.exit(0);
   try {
     const hook = JSON.parse(readStdin());
-    const reason = runCapReason(hook?.transcript_path ?? hook?.transcriptPath);
+    if (claudeHookInGrok(hook)) process.exit(0);
+    const reason = runCapReason(subagentTranscript(hook));
     if (reason) {
       logBlock({ t: now, kind: 'run', src: 'claude', win: '5h', pct: 0, wall: now, reset: now, sid: hook.session_id ?? hook.sessionId });
       console.log(
@@ -642,6 +653,7 @@ if (cmd === '_optimize-hook') {
   try {
     {
       const hook = JSON.parse(readStdin());
+      if (claudeHookInGrok(hook)) process.exit(0);
       const host = hookHost();
       if (host === 'grok') settleGrokReceipts();
       const notice = runToolCheck(hook, host);
@@ -1163,7 +1175,9 @@ if (cmd === '_optimize-hook') {
       console.log(
         (changed.length
           ? `✓ Turned off ${changed.length} Grok MCP servers (enabled = false in ${grokConfigPath()}): ${changed.map((s) => s.name).join(', ')}\nTakes effect in your next Grok session. Undo: limitcast trim --grok --undo`
-          : 'Nothing to turn off: every server that is on was used or is on your keep-list.') + keptNote(r.kept),
+          : r.unknown.length
+            ? 'Nothing to turn off: usage history is missing or incomplete, so unverified servers stay on.'
+            : 'Nothing to turn off: every server that is on was used or is on your keep-list.') + keptNote(r.kept),
       );
     } else
       console.log(
@@ -1360,7 +1374,7 @@ if (cmd === '_optimize-hook') {
       rows,
       grokCap,
       grokNote,
-      binding: bindingLine(rows, getGrokBudget(), clock),
+      binding: bindingLine(rows, getGrokBudget(), clock, quotaReadings.length > 0),
       hits: periodStats.hits,
       sources,
       project: topClaudeProject(usage.filter((u) => u.t >= since)),
@@ -1403,8 +1417,11 @@ if (cmd === '_optimize-hook') {
         try {
           mkdirSync(dirname(out), { recursive: true });
           writeAtomic(out, page);
-          const menu = menuDocument(model, windowOpt, { dashboardHref: basename(out), span: process.env.LIMITCAST_MENU_SPAN });
-          if (dashboardPageComplete(menu)) writeAtomic(join(dirname(out), 'menu.html'), menu);
+          // The menu belongs beside the default dashboard. A chosen --out file gets no sibling that could replace the user's own.
+          if (!flag('--out')) {
+            const menu = menuDocument(model, windowOpt, { dashboardHref: basename(out), span: process.env.LIMITCAST_MENU_SPAN });
+            if (dashboardPageComplete(menu)) writeAtomic(join(dirname(out), 'menu.html'), menu);
+          }
           console.log(`Wrote ${out}`);
         } catch (error) {
           const message = error instanceof Error ? error.message : 'write failed';
@@ -1613,7 +1630,10 @@ function saveHealth(checks) {
   } catch {
     /* read-only state: the checks still print and the notice below still fires for this run */
   }
-  const fresh = failed.filter((l) => !before.includes(l));
+  // The age in a Grok usage failure changes on every check; the failure itself is the same.
+  const same = (/** @type {string} */ l) => l.replace(/\(checked [^)]*\)/, '');
+  const known = new Set(before.map(same));
+  const fresh = failed.filter((l) => !known.has(same(l)));
   if (fresh.length && notifyEnabled()) send(`limitcast needs a fix: ${fresh[0]} Run: limitcast doctor`);
   return failed;
 }
@@ -1622,7 +1642,11 @@ function saveHealth(checks) {
 function healthHint() {
   try {
     const { failed } = JSON.parse(readFileSync(join(stateDir(), 'health.json'), 'utf8'));
-    return failed?.length ? '⚠ run limitcast doctor' : null;
+    // A Grok usage failure that has since recovered needs no fix.
+    const open = (failed ?? []).filter(
+      (/** @type {string} */ l) => !l.startsWith('Grok usage unavailable') || (grokQuotaEnabled() && !readGrokQuota().ok),
+    );
+    return open.length ? '⚠ run limitcast doctor' : null;
   } catch {
     return null;
   }

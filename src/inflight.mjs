@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { spawnSource } from './guard.mjs';
 import { logBlock } from './results.mjs';
 import { stateDir, withStateLock, writeAtomic } from './store.mjs';
-import { getTypeCaps, loadSubagents, typeCapReason } from './subagents.mjs';
+import { canonicalType, getTypeCaps, loadSubagents, typeCapReason } from './subagents.mjs';
 
 // A second spawn of the same type and prompt, in the same session, while the first has not finished.
 // SubagentStop clears it on all three hosts (Claude Code, Codex and Grok each send one). A record older than
@@ -27,9 +27,11 @@ function spawnRequest(hook) {
   if (!src) return null;
   const input = hook?.tool_input ?? hook?.toolInput ?? {};
   // Grok re-runs a finished subagent with resume_from: the same prompt again is a continuation, not a duplicate.
-  if (input?.resume_from || input?.resumeFrom) return null;
+  if (input?.resume_from || input?.resumeFrom || input?.resume) return null;
   // Codex names no type when the model leaves it out, and reports such a subagent as "default" when it stops.
-  const type = String(input?.subagent_type ?? input?.subagentType ?? input?.agent_type ?? (src === 'codex' ? 'default' : '')).trim();
+  // Claude Code and Grok run their general-purpose agent when the type is left out; Grok Build omits that default.
+  const named = String(input?.subagent_type ?? input?.subagentType ?? input?.agent_type ?? '').trim();
+  const type = named ? canonicalType(named) : src === 'codex' ? 'default' : 'general-purpose';
   // Claude and Grok send `prompt`; Codex spawn_agent sends `message` (or `items`, a list of text parts).
   const items = Array.isArray(input?.items) ? input.items.map((x) => (typeof x === 'string' ? x : (x?.text ?? ''))).join(' ') : '';
   let prompt = String(input?.prompt || input?.message || input?.description || input?.task || items || '')
@@ -39,7 +41,7 @@ function spawnRequest(hook) {
   // differently each time, so identical prompts cannot be told apart by content. The task name the model gave it still can.
   if (src === 'codex' && (!prompt || ENCRYPTED.test(prompt)) && input?.task_name) prompt = `task ${String(input.task_name).trim()}`;
   const sid = String(hook?.session_id ?? hook?.sessionId ?? '').trim();
-  if (!type || !sid) return null;
+  if (!sid) return null;
   const hash = prompt ? createHash('sha256').update(`${type.toLowerCase()}\0${prompt}`).digest('hex').slice(0, 16) : '';
   const operation = hook?.tool_use_id ?? hook?.toolUseId ?? hook?.call_id;
   return { src, type, prompt, hash, sid, operation: typeof operation === 'string' ? operation : '' };
@@ -156,7 +158,9 @@ export function admitSpawn(hook) {
     const count =
       entry?.count ??
       live.filter((e) => (!e.src || e.src === src) && e.sid === sid && e.type.toLowerCase() === keyType).length +
-        loadSubagents(cutoff).filter((e) => (e.src ?? 'claude') === src && e.sid === sid && String(e.type ?? '').toLowerCase() === keyType).length;
+        loadSubagents(cutoff).filter(
+          (e) => (e.src ?? 'claude') === src && e.sid === sid && canonicalType(String(e.type ?? '')).toLowerCase() === keyType,
+        ).length;
     const reason = typeCapReason(type, getTypeCaps().get(keyType), count);
     if (reason && entry) return { kind: 'type', reason };
     const retained = Object.fromEntries(Object.entries(starts).filter(([, item]) => item.last >= cutoff));
@@ -184,7 +188,7 @@ export function admitSpawn(hook) {
  */
 export function clearSpawn(hook, src) {
   const sid = String(hook?.session_id ?? hook?.sessionId ?? '');
-  const type = String(hook?.agent_type ?? hook?.subagentType ?? hook?.agentType ?? '');
+  const type = canonicalType(String(hook?.agent_type ?? hook?.subagentType ?? hook?.agentType ?? hook?.subagent_type ?? ''));
   try {
     withStateLock(() => {
       const entries = loadInflight();

@@ -1,6 +1,7 @@
 // @ts-check
 import { appendFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { isAbsolute, join, resolve } from 'node:path';
 import { stateDir, writeAtomic } from './store.mjs';
 import { mcpParts, toolKey } from './toolcheck.mjs';
 
@@ -11,7 +12,8 @@ import { mcpParts, toolKey } from './toolcheck.mjs';
 export const FAT_AVG = 5_000;
 export const FAT_TOTAL = 200_000; // a tool under 5k a call still counts when its results add up
 export const MIN_CALLS = 3;
-// Live PreToolUse matcher. HubSpot search/query is the only MCP family whose `limit` is a page size.
+// Live PreToolUse matcher. HubSpot search is the only MCP family whose `limit` is a page size. The matcher stays broad
+// so installed hooks keep matching; toolLimitDecision acts only on the tools that take a limit.
 export const TOOL_LIMIT_MATCHER =
   'Read|Grep|mcp__.*[Hh]ub[Ss]pot.*__search_.*|mcp__.*[Hh]ub[Ss]pot.*__query_crm_data|[Hh]ub[Ss]pot__search_.*|[Hh]ub[Ss]pot__query_crm_data';
 
@@ -182,7 +184,7 @@ export function readFits(filePath) {
 
 /** @param {any} obj */
 function readArg(obj) {
-  for (const key of ['file_path', 'path', 'filePath']) {
+  for (const key of ['file_path', 'path', 'filePath', 'target_file']) {
     const value = obj?.[key];
     if (typeof value === 'string' && value.trim()) return value;
   }
@@ -198,8 +200,35 @@ function readArg(obj) {
 function pagedHubSpot(toolName, host) {
   const mcp = mcpParts(toolName, host);
   if (!mcp || !/hubspot/i.test(mcp.server)) return null;
-  if (mcp.tool === 'query_crm_data' || mcp.tool.startsWith('search_')) return mcp;
+  if (mcp.tool.startsWith('search_')) return mcp;
   return null;
+}
+
+// HubSpot search tools whose schema has a `limit`. Others, such as search_properties, reject one, so asking for it
+// would hold them for good.
+const PAGED_HUBSPOT = new Set(['search_crm_objects', 'search_owners', 'search_communications']);
+
+const IMAGE_CAP_BYTES = 200_000;
+
+/**
+ * Bytes of the image a view_image call opens, or null when it cannot be read.
+ * @param {any} obj
+ * @param {unknown} cwd
+ */
+function imageBytes(obj, cwd) {
+  const file = readArg(obj);
+  if (!file) return null;
+  try {
+    const path = file.startsWith('~/')
+      ? join(homedir(), file.slice(2))
+      : isAbsolute(file)
+        ? file
+        : resolve(typeof cwd === 'string' ? cwd : '.', file);
+    const st = statSync(path);
+    return st.isFile() ? st.size : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -208,27 +237,31 @@ function pagedHubSpot(toolName, host) {
  * @param {string} toolName
  * @param {unknown} input
  * @param {Record<string, ToolStat>} stats
- * @param {{host?:'claude'|'codex'|'grok', rewrite?:boolean}} [o] rewrite: false for a host that may not honor a rewritten
+ * @param {{host?:'claude'|'codex'|'grok', rewrite?:boolean, cwd?:unknown}} [o] rewrite: false for a host that may not honor a rewritten
  *   input (Codex), so a limit that is too large is denied with the number to use instead of being lowered in place
  * @returns {{deny:string}|{updatedInput:any, reason:string}|null}
  */
-export function toolLimitDecision(toolName, input, stats, { host = 'claude', rewrite = true } = {}) {
+export function toolLimitDecision(toolName, input, stats, { host = 'claude', rewrite = true, cwd } = {}) {
   const key = toolKey(toolName, host);
   const paged = pagedHubSpot(toolName, host);
   if ((toolName.startsWith('mcp__') || key.startsWith('mcp:')) && !paged) return null;
   const stat = stats?.[key];
-  if (key === 'view_image' || toolName === 'view_image') {
-    if (!fatStat(stat)) return null;
-    return {
-      deny: `limitcast: view_image results average ≈${k(stat.avg)} tokens a call over ${stat.calls} calls. Attach a smaller image, then retry. Set LIMITCAST_ALLOW=1 to run it as written.`,
-    };
-  }
   // A high total qualifies Read and Grep the same way a high average does. HubSpot search is the one MCP
   // family whose limit is a page size; every other MCP tool stays untouched.
   if (!fatStat(stat)) return null;
   const args = typeof input === 'string' ? tryJson(input) : input;
   const obj = args && typeof args === 'object' ? args : {};
-  if (paged) return stat ? pageDecision(obj, stat, rewrite) : null;
+  if (key === 'view_image' || toolName === 'view_image') {
+    const bytes = imageBytes(obj, cwd);
+    if (bytes === null || bytes <= IMAGE_CAP_BYTES) return null;
+    return {
+      deny: `limitcast: view_image results average ≈${k(stat.avg)} tokens a call over ${stat.calls} calls, and this image is ${Math.round(bytes / 1000)} KB. Attach a smaller image (${IMAGE_CAP_BYTES / 1000} KB or less), then retry. Set LIMITCAST_ALLOW=1 to run it as written.`,
+    };
+  }
+  if (paged) {
+    if (!PAGED_HUBSPOT.has(paged.tool) && !findLimits(obj).length) return null;
+    return pageDecision(obj, stat, rewrite);
+  }
   if (toolName === 'Grep' || key === 'Grep') {
     const path = /** @type {any} */ (obj).path ?? /** @type {any} */ (obj).file_path;
     const glob = /** @type {any} */ (obj).glob;
@@ -239,7 +272,7 @@ export function toolLimitDecision(toolName, input, stats, { host = 'claude', rew
   }
   if (toolName !== 'Read' && key !== 'Read') return null;
   const file = readArg(obj);
-  if (file && readFits(file)) return null;
+  if (file && readFits(isAbsolute(file) || typeof cwd !== 'string' ? file : resolve(cwd, file))) return null;
   const cap = READ_CAP;
   const limits = findLimits({ limit: obj.limit });
   if (limits.some((f) => f.value > 0 && f.value <= cap)) return null;

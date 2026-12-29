@@ -1,11 +1,11 @@
 // @ts-check
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { costOf } from './prices.mjs';
 import { stateDir, withStateLock, writeAtomic } from './store.mjs';
 import { loadSubagents, logSubagent } from './subagents.mjs';
-import { codexUsage, grokRoot, grokUsage } from './usage.mjs';
+import { codexUsage, grokAgentHostRoot, grokRoot, grokUsage } from './usage.mjs';
 
 // What a finished Codex or Grok subagent used, for the SubagentStop receipt. Claude's receipt is priced from its own
 // transcript in subagents.mjs; the other two hosts keep usage elsewhere (a Codex rollout, a Grok session ledger).
@@ -94,7 +94,30 @@ export function grokSubagentUsage(hook, root = grokRoot()) {
       if (usages.length) return { ...summarize(usages), calls: Number(ledger?.session?.modelCalls) || usages.length };
     }
   }
+  const host = hostChildDir(hook, root);
+  if (host) {
+    try {
+      const ledger = JSON.parse(readFileSync(join(host, 'usage.json'), 'utf8'));
+      const usages = grokUsage(ledger, '', '');
+      if (usages.length) return { ...summarize(usages), calls: Number(ledger?.session?.modelCalls) || usages.length };
+    } catch {
+      /* Grok Build writes no ledger for its subagents */
+    }
+  }
   return null;
+}
+
+/**
+ * A Grok Build subagent's session directory, only when the hook names the child itself.
+ * @param {any} hook
+ * @param {string} root
+ */
+function hostChildDir(hook, root) {
+  const id = hook?.subagentId ?? hook?.subagent_id ?? hook?.agent_id;
+  const parent = hook?.sessionId ?? hook?.session_id;
+  if (typeof id !== 'string' || !id || id === parent || basename(id) !== id) return null;
+  const dir = join(grokAgentHostRoot(root), id);
+  return existsSync(dir) ? dir : null;
 }
 
 // Grok writes a subagent's usage after its stop hook has run (measured live: the hook fired 1.6 s before usage.json

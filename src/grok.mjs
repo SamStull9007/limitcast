@@ -1,13 +1,14 @@
 // @ts-check
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { codexServers, setEnabled } from './codex.mjs';
 import { windowMs } from './forecast.mjs';
+import { callCost, priceTable } from './prices.mjs';
 import { KEEP_MS, renameRetrying, stateDir, updateConfig, withStateLock } from './store.mjs';
 import { TOOL_LIMIT_MATCHER } from './toollimit.mjs';
 import { commitTransaction, editFiles, editText, readLedger, recoverTransaction } from './transaction.mjs';
-import { grokRoot, mtimeMs } from './usage.mjs';
+import { grokAgentHostLedgers, grokAgentHostRoot, grokRoot, grokUsage, mtimeMs } from './usage.mjs';
 
 /** @typedef {import('./forecast.mjs').Sample} Sample */
 
@@ -28,7 +29,7 @@ export function isLimitcastStatus(s) {
 
 /** Grok is present when it has a config or sessions, not merely an empty GROK_HOME (tests create one). */
 export function grokPresent(home = grokHome()) {
-  return existsSync(join(home, 'config.toml')) || existsSync(join(home, 'sessions'));
+  return existsSync(join(home, 'config.toml')) || existsSync(join(home, 'sessions')) || existsSync(join(home, 'agent-host', 'sessions'));
 }
 
 /**
@@ -42,20 +43,124 @@ export const grokServers = (path = grokConfigPath()) => (existsSync(path) ? code
  * @param {string} [root]
  */
 export function grokUsedServers(since, root = grokRoot()) {
-  /** @type {Set<string>} */
+  /** @type {Set<string> & {observed?:boolean, complete?:boolean}} */
   const used = new Set();
+  used.observed = false;
+  used.complete = true;
   for (const file of grokSessionFiles(root, since, 'events.jsonl')) {
     for (const line of readFileSync(file, 'utf8').split('\n')) {
+      if (!line.trim()) continue;
+      used.observed = true;
       if (!line.includes('"mcp_tool_call_started"')) continue;
       try {
         const ev = JSON.parse(line);
         if (ev?.type === 'mcp_tool_call_started' && typeof ev.server_name === 'string') used.add(norm(ev.server_name));
       } catch {
-        /* torn line */
+        used.complete = false; // torn line
       }
     }
   }
+  hostUsedServers(since, grokAgentHostRoot(root), used);
   return used;
+}
+
+/**
+ * MCP servers Grok Build called, from <agent-host>/projects/<project>/agent-transcripts/<session>/.
+ * A session with usage but no transcript leaves the history incomplete.
+ * @param {number} since
+ * @param {string} hostSessions <agent-host>/sessions
+ * @param {Set<string> & {observed?:boolean, complete?:boolean}} used
+ */
+function hostUsedServers(since, hostSessions, used) {
+  const projects = join(dirname(hostSessions), 'projects');
+  /** @type {Set<string>} */
+  const seen = new Set();
+  /** @param {unknown} name */
+  const add = (name) => {
+    if (typeof name === 'string' && name.trim()) used.add(norm(name.trim()));
+    else used.complete = false;
+  };
+  /** @param {string} file */
+  const scan = (file) => {
+    const text = readFileSync(file, 'utf8');
+    if (file.endsWith('.md')) {
+      for (const part of text.split(/^\[tool_request: /m).slice(1)) {
+        const end = part.indexOf(']\n');
+        if (end < 0) continue;
+        used.observed = true;
+        const tool = part.slice(0, end);
+        const args = part.slice(end + 2).split(/^### Turn /m)[0];
+        if (tool === 'CallDynamicTool') {
+          const ns = /^- namespace: (.+)$/m.exec(args)?.[1];
+          if (ns || /^- toolName: /m.test(args)) add(ns);
+        } else if (tool === 'Execute') scriptServers(args, used, add);
+        else if (tool.startsWith('mcp__')) add(/^mcp__(.+?)__/.exec(tool)?.[1]);
+      }
+      return;
+    }
+    for (const line of text.split('\n')) {
+      if (!line.includes('"tool_use"')) continue;
+      let row;
+      try {
+        row = JSON.parse(line);
+      } catch {
+        used.complete = false;
+        continue;
+      }
+      const content = row?.message?.content;
+      if (!Array.isArray(content)) continue;
+      for (const block of content) {
+        if (block?.type !== 'tool_use' || typeof block.name !== 'string') continue;
+        used.observed = true;
+        if (block.name === 'CallDynamicTool') {
+          // A malformed call that names neither a server nor a tool reached no server.
+          if (block.input?.namespace !== undefined || block.input?.toolName !== undefined) add(block.input.namespace);
+        } else if (block.name === 'Execute') scriptServers(String(block.input?.code ?? ''), used, add);
+        else if (block.name.startsWith('mcp__')) add(/^mcp__(.+?)__/.exec(block.name)?.[1]);
+      }
+    }
+  };
+  /** @param {string} dir */
+  const walk = (dir) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name.endsWith('.jsonl') || (basename(dir) === 'compaction' && /^segment_.*\.md$/.test(e.name))) {
+        if (mtimeMs(p) >= since) scan(p);
+      }
+    }
+  };
+  try {
+    if (existsSync(projects)) {
+      for (const proj of readdirSync(projects, { withFileTypes: true })) {
+        const transcripts = join(projects, proj.name, 'agent-transcripts');
+        if (!proj.isDirectory() || !existsSync(transcripts)) continue;
+        for (const s of readdirSync(transcripts, { withFileTypes: true })) {
+          const p = join(transcripts, s.name);
+          seen.add(s.name.replace(/\.jsonl$/, ''));
+          if (s.isDirectory()) walk(p);
+          else if (s.name.endsWith('.jsonl') && mtimeMs(p) >= since) scan(p);
+        }
+      }
+    }
+    if (grokAgentHostLedgers(hostSessions, since).some((l) => !seen.has(l.session))) used.complete = false;
+  } catch {
+    used.complete = false;
+  }
+}
+
+/**
+ * Servers an Execute cell calls through host.mcp.call. A server named by a variable cannot be read, so the history is incomplete.
+ * @param {string} code
+ * @param {{complete?:boolean}} used
+ * @param {(name:unknown)=>void} add
+ */
+function scriptServers(code, used, add) {
+  const calls = code.match(/host\.mcp\.call\s*\(/g)?.length ?? 0;
+  if (!calls) return;
+  const named = [...code.matchAll(/host\.mcp\.call\s*\(\s*\\?["'`]([\w.-]+)\\?["'`]/g)];
+  for (const m of named) add(m[1]);
+  if (named.length < calls) used.complete = false;
 }
 
 /**
@@ -66,7 +171,11 @@ export function grokUsedServers(since, root = grokRoot()) {
  * @returns {{prompt:number, tools:number, agentsMd:number, at?:number}|null}
  */
 export function grokStartup(root = grokRoot()) {
-  for (const usage of newestFiles(root, (n) => n === 'usage.json').slice(0, 40)) {
+  const legacy = newestFiles(root, (n) => n === 'usage.json');
+  // Grok Build keeps no startup breakdown on disk. An older legacy session would describe a setup no longer in use.
+  const host = newestFile(grokAgentHostRoot(root), (n) => n === 'usage.json');
+  if (host && (!legacy.length || mtimeMs(host) > mtimeMs(legacy[0]))) return null;
+  for (const usage of legacy.slice(0, 40)) {
     const dir = dirname(usage);
     const json = (/** @type {string} */ n) => {
       try {
@@ -90,7 +199,7 @@ export function grokStartup(root = grokRoot()) {
 }
 
 /**
- * @param {{servers:{name:string, enabled:boolean|undefined}[], used:Set<string>, usedMonth?:Set<string>|null, startup:{prompt:number, tools:number, agentsMd?:number}|null, days:number, keep?:string[]}} r
+ * @param {{servers:{name:string, enabled:boolean|undefined}[], used:Set<string> & {observed?:boolean, complete?:boolean}, usedMonth?:(Set<string> & {observed?:boolean, complete?:boolean})|null, startup:{prompt:number, tools:number, agentsMd?:number}|null, days:number, keep?:string[]}} r
  *   keep: the `trim keep` list; unused servers on it are reported as kept and left out of `unused`.
  *   usedMonth: normalized names used in 30 days. Servers in it stay out of `unused`.
  */
@@ -98,8 +207,10 @@ export function grokTrimReport({ servers, used, usedMonth = null, startup, days,
   const on = servers.filter((s) => s.enabled !== false);
   const idle = on.filter((s) => !used.has(norm(s.name)));
   const kept = idle.filter((s) => keep.some((k) => norm(k) === norm(s.name)));
+  const history = usedMonth ?? used;
+  const unknown = history.complete === false || history.observed === false ? idle.filter((s) => !kept.includes(s)) : [];
   const standing = usedMonth ? idle.filter((s) => !kept.includes(s) && usedMonth.has(norm(s.name))) : [];
-  const unused = idle.filter((s) => !kept.includes(s) && !standing.includes(s));
+  const unused = idle.filter((s) => !kept.includes(s) && !standing.includes(s) && !unknown.includes(s));
   const tok = (/** @type {number} */ c) => `${(c / 4000).toFixed(1)}k`;
   const out = ['# limitcast trim --grok', ''];
   if (startup) {
@@ -111,9 +222,14 @@ export function grokTrimReport({ servers, used, usedMonth = null, startup, days,
     );
   }
   out.push(`## MCP servers: ${on.length} on, ${unused.length + standing.length} not used in ${days} days`);
+  if (unknown.length)
+    out.push(
+      '',
+      `Usage history is missing or incomplete; leaving ${unknown.length} unverified servers on. No pruning is authorized by missing telemetry.`,
+    );
   if (standing.length)
     out.push('', `${standing.length} used in the last 30 days, so \`trim --apply\` leaves them on:`, ...standing.map((s) => `- ${s.name}`));
-  if (!unused.length) out.push(kept.length || standing.length ? 'Nothing else to turn off.' : 'Every server that is on was used.');
+  if (!unused.length) out.push(kept.length || standing.length || unknown.length ? 'Nothing else to turn off.' : 'Every server that is on was used.');
   else
     out.push(
       ...unused.map((s) => `- ${s.name}`),
@@ -130,6 +246,7 @@ export function grokTrimReport({ servers, used, usedMonth = null, startup, days,
     unused: unused.map((s) => s.name),
     standing: standing.map((s) => s.name),
     kept: kept.map((s) => s.name),
+    unknown: unknown.map((s) => s.name),
   };
 }
 
@@ -225,9 +342,10 @@ export function setGrokBudget(usd, win = '5h') {
  * @returns {{'5h':number, '7d':number}|null}
  */
 export function grokSpend(now, root = grokRoot()) {
-  if (!existsSync(root)) return null;
+  const host = grokAgentHostRoot(root);
+  if (!existsSync(root) && !existsSync(host)) return null;
   const turns = grokCosts(root, now - windowMs('7d'));
-  if (!turns.length && !newestFile(root, (n) => n === 'usage.json')) return null;
+  if (!turns.length && !newestFile(root, (n) => n === 'usage.json') && !newestFile(host, (n) => n === 'usage.json')) return null;
   /** @type {{'5h':number, '7d':number}} */
   const out = { '5h': 0, '7d': 0 };
   for (const win of /** @type {const} */ (['5h', '7d'])) {
@@ -249,6 +367,7 @@ export function grokSessionUsd(hook, root = grokRoot()) {
   const transcript = hook?.transcriptPath ?? hook?.transcript_path;
   if (typeof transcript === 'string') dirs.push(dirname(transcript));
   const id = hook?.sessionId ?? hook?.session_id;
+  if (typeof id === 'string' && id && basename(id) === id) dirs.push(join(grokAgentHostRoot(root), id));
   if (typeof id === 'string' && existsSync(root)) {
     try {
       for (const proj of readdirSync(root, { withFileTypes: true })) {
@@ -262,13 +381,14 @@ export function grokSessionUsd(hook, root = grokRoot()) {
     try {
       const ledger = JSON.parse(readFileSync(join(dir, 'usage.json'), 'utf8'));
       const turns = Array.isArray(ledger?.turns) ? ledger.turns : [];
+      const table = priceTable();
       let usd = 0;
       let any = false;
       for (const turn of turns) {
-        const ticks = Number(turn?.costUsdTicks);
-        if (!Number.isFinite(ticks)) continue;
+        const cost = turnUsd(turn, table);
+        if (cost === null) continue;
         any = true;
-        usd += ticks / TICKS;
+        usd += cost;
       }
       if (any) return usd;
     } catch {
@@ -993,7 +1113,9 @@ export function alignedStart(now, win) {
 function grokCosts(root, since) {
   /** @type {{t:number, usd:number}[]} */
   const out = [];
-  for (const file of grokSessionFiles(root, since, 'usage.json')) {
+  const table = priceTable();
+  const files = [...grokSessionFiles(root, since, 'usage.json'), ...grokAgentHostLedgers(grokAgentHostRoot(root), since).map((l) => l.file)];
+  for (const file of files) {
     let ledger;
     try {
       ledger = JSON.parse(readFileSync(file, 'utf8'));
@@ -1003,11 +1125,33 @@ function grokCosts(root, since) {
     for (const turn of Array.isArray(ledger?.turns) ? ledger.turns : []) {
       const t = Date.parse(turn?.endedAt);
       if (!Number.isFinite(t) || t < since) continue;
-      const ticks = Number(turn.costUsdTicks);
-      out.push({ t, usd: Number.isFinite(ticks) ? ticks / TICKS : 0 });
+      out.push({ t, usd: turnUsd(turn, table) ?? 0 });
     }
   }
   return out.sort((a, b) => a.t - b.t);
+}
+
+/**
+ * Dollars of one Grok turn: the cost Grok recorded, else (Grok Build records none) its tokens at list prices.
+ * Null when neither is available.
+ * @param {any} turn
+ * @param {ReturnType<typeof priceTable>} table
+ */
+function turnUsd(turn, table) {
+  const ticks = turn?.costUsdTicks == null ? NaN : Number(turn.costUsdTicks);
+  if (Number.isFinite(ticks) && ticks >= 0) return ticks / TICKS;
+  const models = turn?.modelUsage && typeof turn.modelUsage === 'object' ? Object.entries(turn.modelUsage) : [];
+  const parts = models.length > 1 ? models.map(([model, m]) => ({ ...m, primaryModelId: model, endedAt: turn.endedAt })) : [turn];
+  let usd = 0;
+  let any = false;
+  for (const part of parts) {
+    const [u] = grokUsage({ turns: [part] }, '', '');
+    const cost = u ? callCost(u, table) : null;
+    if (cost === null) continue;
+    any = true;
+    usd += cost;
+  }
+  return any ? usd : null;
 }
 
 /**

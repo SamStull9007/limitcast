@@ -16,7 +16,7 @@ export function burnReport(usage, { since, now }) {
   const lines = [`# limitcast burn report`, '', `${day(since)} to ${day(now)} · ${fmt(all)} tokens`, ''];
   if (!usage.length) return [...lines, 'No Claude Code, Codex, Grok or Gemini CLI usage in this period.'].join('\n');
 
-  // API-equivalent dollars: what the tokens would cost at list prices. Claude and Grok models are priced; others show "-".
+  // API-equivalent dollars: what the tokens would cost at list prices. Claude, Grok and OpenAI models are priced; others show "-".
   const cost = (/** @type {Usage[]} */ xs) => {
     const c = costOf(xs);
     return c.priced ? c.total : null;
@@ -36,7 +36,7 @@ export function burnReport(usage, { since, now }) {
   if (all$.priced)
     lines.push(
       '',
-      `**API-equivalent cost: ${fmtUsd(all$.total)}** at list prices for Claude and Grok models, not what a subscription charges.` +
+      `**API-equivalent cost: ${fmtUsd(all$.total)}** at list prices for Claude, Grok and OpenAI models, not what a subscription charges.` +
         (all$.unpriced ? ` ${fmt(all$.unpriced)} tokens on other models are not counted.` : ''),
     );
 

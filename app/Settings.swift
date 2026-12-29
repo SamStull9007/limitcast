@@ -13,6 +13,8 @@ final class SettingsModel: ObservableObject {
   var menuBarHidden: () -> Bool = { false }
   @Published var iconHidden = false
   var onPrefsChanged: () -> Void = {}
+  /// The dashboard period or the summary's opening span changed, so the pages need drawing again.
+  var onPagesChanged: () -> Void = {}
 
   @Published var config = LimitcastConfig()
   @Published var notifyOn = false
@@ -141,9 +143,9 @@ struct SettingsView: View {
     .onChange(of: showMenuBar) { _, _ in model.onPrefsChanged() }
     .onChange(of: showDock) { _, _ in model.onPrefsChanged() }
     .onChange(of: refreshMinutes) { _, _ in model.onPrefsChanged() }
-    .onChange(of: menuSpan) { _, _ in model.onPrefsChanged() }
+    .onChange(of: menuSpan) { _, _ in model.onPagesChanged() }
     .onChange(of: menuMetric) { _, _ in model.onPrefsChanged() }
-    .onChange(of: days) { _, _ in model.onPrefsChanged() }
+    .onChange(of: days) { _, _ in model.onPagesChanged() }
   }
 
   private var general: some View {

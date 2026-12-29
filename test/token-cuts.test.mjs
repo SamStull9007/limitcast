@@ -101,7 +101,9 @@ test.describe('token cuts', { concurrency: 1 }, () => {
     const held = toolLimitDecision(search, { limit: 500 }, stats, { rewrite: false });
     assert.match(held.deny, /asked for 500/);
     assert.equal(held.updatedInput, undefined);
-    assert.match(toolLimitDecision('mcp__claude_ai_HubSpot__query_crm_data', {}, stats).deny, /no limit/);
+    assert.equal(toolLimitDecision('mcp__claude_ai_HubSpot__query_crm_data', { sql: 'SELECT id FROM deals LIMIT 10' }, stats), null);
+    assert.equal(toolLimitDecision('mcp__claude_ai_HubSpot__search_properties', { objectType: 'DEAL' }, stats), null);
+    assert.equal(toolLimitDecision('mcp__claude_ai_HubSpot__search_other', { limit: 500 }, stats).updatedInput.limit, 100);
     assert.equal(toolLimitDecision('mcp__claude_ai_HubSpot__manage_crm_objects', { limit: 900 }, stats), null);
     assert.equal(toolLimitDecision('mcp__claude_ai_HubSpot__get_crm_objects', {}, stats), null);
     assert.equal(toolLimitDecision('mcp__claude_ai_HubSpot__search', { limit: 900 }, stats), null);
@@ -112,9 +114,15 @@ test.describe('token cuts', { concurrency: 1 }, () => {
 
   test('view_image is denied when its results are fat, and is not rewritten', () => {
     assert.equal(toolLimitDecision('view_image', { path: 'a.png' }, { view_image: { avg: 80_000, calls: 2 } }), null);
+    const dir = tmp('lc-cut-image-');
+    writeFileSync(join(dir, 'big.png'), Buffer.alloc(300_000));
+    writeFileSync(join(dir, 'small.png'), Buffer.alloc(1_000));
+    const imageStats = { view_image: { avg: 67_000, calls: 12 } };
+    assert.equal(toolLimitDecision('view_image', { path: 'small.png' }, imageStats, { host: 'codex', cwd: dir }), null);
+    assert.equal(toolLimitDecision('view_image', { path: 'missing.png' }, imageStats, { host: 'codex', cwd: dir }), null);
     const denied = toolLimitDecision(
       'view_image',
-      { path: 'a.png', limit: 1 },
+      { path: join(dir, 'big.png'), limit: 1 },
       { view_image: { avg: 67_000, calls: 12 } },
       { host: 'codex', rewrite: false },
     );

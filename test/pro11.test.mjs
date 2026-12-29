@@ -28,7 +28,7 @@ test('cold cache: only a large context after the cache lifetime, never for notif
   assert.equal(c.pct.toFixed(2), '1.80'); // 0.3M new tokens × 6% per million
   assert.match(
     coldMessage(c),
-    /idle for 75 minutes.*300k tokens.*≈1\.8% of your 5-hour window \(≈0\.03% if the cache were still warm\).*Send it again/,
+    /idle for 75 minutes.*300k tokens.*≈1\.8% of your 5-hour window \(≈0\.03% if the cache were still warm\).*send it twice more/,
   );
   assert.equal(coldCost('x', { ...last, t: now - 30 * M }, now, { minutes: 60, calib }), null); // still warm
   assert.equal(coldCost('x', { ...last, tokens: 80_000 }, now, { minutes: 60, calib }), null); // small context
