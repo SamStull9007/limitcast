@@ -18,6 +18,8 @@ Slash commands for [limitcast](https://limitcast.dev), which forecasts when your
 
 The commands run `npx limitcast` locally; nothing leaves your machine. Limit readings come from the status line, so also run `npx limitcast install` once in a terminal and restart Claude Code. Requires Node 22+ on macOS, Linux or Windows; native Windows hooks also require Git for Windows.
 
+To opt in to the guard, run `limitcast install --guard`. The first guard install defaults to three general-purpose starts per session on Claude Code, Codex, and Grok when no type budgets are saved. Existing installs can adopt it with `limitcast budget type general-purpose 3`. If a Claude Code run hits its configured token cap, the denial asks the subagent to return partial findings and remaining checks. Ask the user before raising the budget or starting a replacement.
+
 ## What it changes on your machine
 
 The slash commands only read. They change nothing.

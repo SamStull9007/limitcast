@@ -108,7 +108,7 @@ import { loadBlocks, logBlock, resultsReport, resultsShare, resultsStats, weekly
 import { claudeSamples, readCodex } from '../src/sources.mjs';
 import { getSessionCap, promptSpend, setSessionCap } from '../src/spend.mjs';
 import { countInteractiveSince, latestInteractiveTranscript } from '../src/startup.mjs';
-import { KEEP_MS, load, record, stateDir, writeAtomic } from '../src/store.mjs';
+import { KEEP_MS, load, record, stateDir, updateConfig, writeAtomic } from '../src/store.mjs';
 import {
   budgetSpent,
   getBudget,
@@ -185,7 +185,8 @@ const HELP = `limitcast ${VERSION}: stretch your Claude Code, Codex and Grok pla
                                              one starts; hold a second spawn of the same type and prompt
                                              while the first is still running; announce a message after the
                                              cheap cache expires (idle over 5 min, LIMITCAST_CACHE_NOTICE_MINUTES)
-                                             and hold the first one after 60 min (LIMITCAST_CACHE_MINUTES)
+                                             and hold the first one after 60 min (LIMITCAST_CACHE_MINUTES).
+                                             First install defaults to 3 general-purpose starts per session.
   limitcast budget subagents <percent>|off   hold new subagents once they used that much of the 5-hour window
   limitcast budget type <type> <count>|off   hold new subagents of that type after the guard admits
                                              that many starts in the session (Claude, Codex and Grok)
@@ -938,7 +939,12 @@ if (cmd === '_optimize-hook') {
 } else if (cmd === 'install') {
   const wantGuard = args.includes('--guard');
   const wantAlerts = args.includes('--alerts');
+  const firstGuard = wantGuard && !installedFeatures().guard;
+  if (firstGuard) {
+    updateConfig((cfg) => (Object.hasOwn(cfg, 'subagentTypeCaps') ? cfg : { ...cfg, subagentTypeCaps: { 'general-purpose': 3 } }));
+  }
   for (const c of install({ guard: wantGuard, alerts: wantAlerts, optimize: args.includes('--optimize') })) console.log(`✓ ${c}`);
+  if (firstGuard && getTypeCaps().get('general-purpose') === 3) console.log('General-purpose subagents: at most 3 per session.');
   if (ensureDefaultKeep().seeded) console.log('Kept ego-browser: trim --apply will not turn it off. Add more with limitcast trim keep <name>.');
   console.log('Restart Claude Code, Codex and Grok to load it. Then: limitcast doctor');
   if (wantGuard && grokPresent() && !getGrokBudget())

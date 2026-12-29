@@ -244,8 +244,8 @@ export function runCapReason(path, cap = getRunCap()) {
   }
   if (fresh < cap) return null;
   return (
-    `limitcast: this subagent has used ${k(fresh)} new tokens, past your ${k(cap)} cap for one run. It stops here. ` +
-    'Raise it with `limitcast budget run <tokens>`, turn it off with `limitcast budget run off`, or set LIMITCAST_ALLOW=1.'
+    `limitcast: this subagent has used ${k(fresh)} new tokens, past your ${k(cap)} cap for one run. ` +
+    'Stop calling tools now. Return partial findings and remaining checks to the parent. The parent needs user approval to change or bypass the cap or start a replacement.'
   );
 }
 
@@ -260,7 +260,7 @@ export function typeCapReason(type, cap, already) {
   const noun = already === 1 ? 'subagent' : 'subagents';
   return (
     `limitcast: this session already admitted ${already} ${type} ${noun}, reaching your cap of ${cap}. ` +
-    `Finish with the agents already running, raise it with \`limitcast budget type ${type} <count>\`, or set LIMITCAST_ALLOW=1 to spawn anyway.`
+    'Finish with the agents already running and report any remaining checks. Ask the user before changing or bypassing the cap.'
   );
 }
 
@@ -346,4 +346,4 @@ export const budgetSpent = (entries, mine, known) =>
  */
 export const budgetMessage = (spent, budget) =>
   `limitcast: subagents have used ≈${spent.toFixed(1)}% of this 5-hour window, over your ${budget}% budget. ` +
-  'Finish with the agents already running, raise it with `limitcast budget subagents <percent>`, or set LIMITCAST_ALLOW=1 to spawn anyway.';
+  'Finish with the agents already running and report any remaining checks. Ask the user before changing or bypassing the budget.';

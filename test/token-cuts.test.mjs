@@ -188,10 +188,10 @@ test.describe('token cuts', { concurrency: 1 }, () => {
     const hook = (path) => JSON.stringify({ session_id: 's', transcript_path: path, tool_name: 'Bash', tool_input: { command: 'ls' } });
     const denied = JSON.parse(run(['run-budget'], env, hook(child)).stdout);
     assert.equal(denied.hookSpecificOutput.permissionDecision, 'deny');
-    assert.match(denied.hookSpecificOutput.permissionDecisionReason, /budget run/);
+    assert.match(denied.hookSpecificOutput.permissionDecisionReason, /parent needs user approval to change or bypass the cap/);
     assert.equal(run(['run-budget'], env, hook(parent)).stdout, '');
     const viaTool = JSON.parse(run(['tool-limit'], env, hook(child)).stdout);
-    assert.match(viaTool.hookSpecificOutput.permissionDecisionReason, /budget run/);
+    assert.equal(viaTool.hookSpecificOutput.permissionDecisionReason, denied.hookSpecificOutput.permissionDecisionReason);
     assert.equal(run(['run-budget'], { ...env, LIMITCAST_ALLOW: '1' }, hook(child)).stdout, '');
     assert.match(run(['budget', 'run', 'off'], env).stdout, /No per-run token cap/);
     assert.equal(getRunCap(), null);

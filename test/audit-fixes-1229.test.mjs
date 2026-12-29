@@ -195,8 +195,30 @@ test('budget run finds the Claude subagent transcript from agent_id', (t) => {
   assert.equal(subagentTranscript({ agent_transcript_path: child }), child);
   sb.run(['budget', 'run', '200000']);
   const hook = { session_id: 'sess', transcript_path: parent, agent_id: 'abc', tool_name: 'Bash', tool_input: {} };
-  assert.match(sb.run(['run-budget'], { input: JSON.stringify(hook) }).out, /past your 200k cap/);
-  assert.match(sb.run(['tool-limit'], { input: JSON.stringify(hook) }).out, /past your 200k cap/);
+  for (const command of ['run-budget', 'tool-limit']) {
+    const { hookSpecificOutput } = JSON.parse(sb.run([command], { input: JSON.stringify(hook) }).out);
+    assert.equal(hookSpecificOutput.permissionDecision, 'deny');
+    assert.match(
+      hookSpecificOutput.permissionDecisionReason,
+      /past your 200k cap.*Stop calling tools now.*Return partial findings and remaining checks/,
+    );
+  }
+});
+
+test('the first guard install defaults to three starts and preserves saved budgets and existing installs', (t) => {
+  const freshInstall = sandbox(t);
+  freshInstall.run(['install']);
+  assert.match(freshInstall.run(['budget', 'type', 'general-purpose']).out, /No per-session cap/);
+  assert.match(freshInstall.run(['install', '--guard']).out, /at most 3 per session/);
+  assert.match(freshInstall.run(['budget', 'type', 'general-purpose']).out, /at most 3/);
+  freshInstall.run(['budget', 'type', 'general-purpose', 'off']);
+  freshInstall.run(['install', '--guard']);
+  assert.match(freshInstall.run(['budget', 'type', 'general-purpose']).out, /No per-session cap/);
+
+  const configured = sandbox(t);
+  configured.run(['budget', 'type', 'general-purpose', '5']);
+  configured.run(['install', '--guard']);
+  assert.match(configured.run(['budget', 'type', 'general-purpose']).out, /at most 5/);
 });
 
 test('untyped and generalPurpose spawns count as general-purpose', () => {

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.26.6 — 2026-12-29
+
+- The first `limitcast install --guard` defaults to three general-purpose subagent starts per session across Claude Code, Codex, and Grok. Existing guard installations and saved budgets keep their settings.
+- A Claude Code per-run token denial tells the subagent to stop using tools and return partial findings and remaining checks. Launch-budget denials tell the parent to work with the agents it already started and ask before changing the cap.
+
 ## 0.26.5 — 2026-12-29
 
 - The Claude, Codex, and Grok plugins use the current Limitcast mark: a lime L in a usage gauge.

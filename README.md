@@ -77,6 +77,8 @@ In this example, Claude Code is on pace to reach its five-hour limit **20 minute
 
 - **Subagent guard** for Claude Code, Codex, and Grok. Holds a new subagent when that tool's own window is on pace to run out before it resets. Agents already running continue.
 - **Subagent receipts and budgets.** See what each finished subagent cost, set `budget subagents` as a share of the window, or cap starts per type with `budget type`.
+- **General-purpose starts.** The first `limitcast install --guard` sets a three-start cap per session on Claude Code, Codex, and Grok when no type budgets are saved. Existing installs keep their budgets. To adopt the same cap, run `limitcast budget type general-purpose 3`.
+- **Per-run token cap.** In Claude Code, `limitcast budget run <tokens>` holds the next tool call once the subagent's own transcript reaches the cap. The denial asks the subagent to return partial findings and remaining checks. This is a tool gate.
 - **Model pinning.** Run a subagent type on a model you choose, and move new Claude subagents to Sonnet while a window is tight.
 - **Duplicate-spawn hold.** Holds a second spawn of the same type and prompt while the first is still running.
 - **Cold-cache warning.** Tells you what the next message costs after 5 idle minutes, and holds the first message once after 60.
