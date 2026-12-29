@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.26.5 — 2026-12-29
 
 - The Claude, Codex, and Grok plugins use the current Limitcast mark: a lime L in a usage gauge.
 - Grok Build: the dollar budget, `trim --grok` and `doctor` read Grok Build's session data. Turns without a recorded cost are estimated per model call. `trim --grok` leaves servers on when usage history is missing or incomplete, and no longer shows a stale starting-context size.
