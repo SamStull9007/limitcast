@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.26.10 — 2027-01-01
 
 - Resumed and forked chats count their copied calls once.
 - A raised session cap gives its notice and hold again, and the cap reads very large transcripts.
