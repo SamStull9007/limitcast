@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.26.9 — 2027-01-01
 
 - Sessions of one Claude account are no longer treated as several accounts when one reports a few points behind another. That had left concurrent sessions out of forecasts, subagent budgets and the calibration, which is made again at the next daily rollup.
 
