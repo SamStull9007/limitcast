@@ -32,13 +32,10 @@ test('a Claude subagent transcript counts under the session that spawned it', as
   writeFileSync(join(sub, 'agent-a1.jsonl'), line('child', true));
 
   const usage = await readUsage(0, { claude, codex: join(base, 'none'), grok: join(base, 'none') });
-  assert.deepEqual(
-    usage.map((u) => [u.session, u.sidechain]).sort(),
-    [
-      ['parent', false],
-      ['parent', true],
-    ],
-  );
+  assert.deepEqual(usage.map((u) => [u.session, u.sidechain]).sort(), [
+    ['parent', false],
+    ['parent', true],
+  ]);
 });
 
 test('calibrations made without subagent tokens are dropped once', () => {
