@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Sessions of one Claude account are no longer treated as several accounts when one reports a few points behind another. That had left concurrent sessions out of forecasts, subagent budgets and the calibration, which is made again at the next daily rollup.
+
 ## 0.26.8 — 2027-01-01
 
 - Claude Code subagent tokens now count toward the percent-per-token calibration and under the session that spawned them. Shown percentages were too high for anyone who uses subagents. The old calibration is replaced at the next daily rollup. A subagent budget set as a percentage now holds later.

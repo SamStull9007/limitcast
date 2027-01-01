@@ -2,15 +2,15 @@
 import { claudeAccounts } from './forecast.mjs';
 
 // How many tokens move this user's Claude 5-hour meter by 1%, from their own readings and transcripts.
-// Each pair of consecutive readings of one account's window where usage rose is one observation: the rise
-// against the tokens that account's sessions used in between, split into new tokens (input, cache writes,
+// Each time one account's window reaches a new peak is one observation: the rise over the last peak
+// against the tokens that account's sessions used since it, split into new tokens (input, cache writes,
 // output) and cache reads, which count far less. Least squares with no intercept gives % per token of each.
 
 /** @typedef {import('./forecast.mjs').Sample} Sample */
 /** @typedef {import('./usage.mjs').Usage} Usage */
 
 const MIN_OBS = 30;
-export const CALIB_VERSION = 2; // 2: Claude subagent tokens count
+export const CALIB_VERSION = 3; // 3: one account's sessions stay together; 2: subagent tokens count
 
 /**
  * Forget calibrations made by an older method: they read too high, and the correction would look like a limit change.
@@ -36,10 +36,18 @@ export function calibrate(samples, usage) {
     const sids = new Set(acct.map((s) => s.sid));
     const mine = claude.filter((u) => sids.has(u.session));
     const w5 = acct.filter((s) => s.win === '5h').sort((a, b) => a.t - b.t);
-    for (let i = 1; i < w5.length; i++) {
-      const p = w5[i - 1];
-      const c = w5[i];
-      if (Math.abs(c.reset - p.reset) > 120 || c.pct <= p.pct) continue;
+    /** @type {Sample[]} the highest reading of each window so far */
+    const peaks = [];
+    for (const c of w5) {
+      const i = peaks.findIndex((x) => Math.abs(c.reset - x.reset) <= 120);
+      if (i < 0) {
+        peaks.push(c);
+        continue;
+      }
+      // A lower or repeated reading from another session is not a rise, and counting from it would repeat one.
+      const p = peaks[i];
+      if (c.pct <= p.pct) continue;
+      peaks[i] = c;
       let f = 0;
       let r = 0;
       for (const u of mine) {

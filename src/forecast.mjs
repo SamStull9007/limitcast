@@ -3,6 +3,9 @@
 /** @typedef {{t:number, src:string, win:string, pct:number, reset:number, sid?:string}} Sample  t: epoch ms, reset: epoch s, sid: Claude session */
 
 const RESET_JITTER_S = 120; // Codex resets_at drifts by seconds between events
+// Sessions running side by side report a few points behind each other (up to 10 seen in a month of readings).
+const LAG_PCT = 10;
+const WEEK_S = 7 * 86400;
 const RECENT_MS = 60 * 60 * 1000;
 const NEAR_PCT = 95;
 const DAY_MS = 24 * 3600_000;
@@ -16,13 +19,15 @@ const IMMINENT_MS = 60 * 60_000;
 export function forecast(samples, now) {
   if (!samples.length) return null;
   const sorted = [...samples].sort((a, b) => a.t - b.t);
-  const last = sorted[sorted.length - 1];
+  const newest = sorted[sorted.length - 1];
+  const window = sorted.filter((s) => Math.abs(s.reset - newest.reset) <= RESET_JITTER_S);
+  // Usage only rises within a window, so a lower Claude reading that arrives late is not the current one.
+  const last = newest.src === 'claude' ? { ...newest, pct: window.reduce((top, s) => Math.max(top, s.pct), 0) } : newest;
   const resetMs = last.reset * 1000;
   const base = { src: last.src, win: last.win, pct: last.pct, reset: resetMs, rate: null, wall: null };
   if (resetMs <= now) return { ...base, pct: 0, verdict: 'RESET' };
   if (last.pct >= 100) return { ...base, verdict: 'HIT' };
 
-  const window = sorted.filter((s) => Math.abs(s.reset - last.reset) <= RESET_JITTER_S);
   const recent = window.filter((s) => s.t >= now - RECENT_MS);
   const short = slopePerHour(recent);
   // NEAR: so close to the limit that one heavy turn can finish it, even with no burn rate to go on yet.
@@ -141,9 +146,10 @@ export function oneClaudeAccount(samples, sid) {
  * Tagged Claude samples grouped by account, most recently active account first.
  * Each session reports the same account windows, and a session only records when a reading changes, so one
  * session alone often holds too few readings to forecast from. Sessions are the same account when they share
- * at least one window (same reset time) and their readings of every shared window never go down when merged:
- * usage within a window only rises, so a second account's lower readings break the merge.
- * shortcut: two accounts with identical reset times and near-identical usage could merge; split on a feed account id if Claude Code adds one.
+ * at least one window (same reset time), their weeks turn over at the same weekday and hour, and no shared window
+ * has a reading more than LAG_PCT below an earlier one: usage within a window only rises.
+ * shortcut: two accounts with identical weekly and 5h resets within LAG_PCT of each other would merge; split on
+ * a feed account id if Claude Code adds one.
  * @param {Sample[]} samples
  * @returns {Sample[][]}
  */
@@ -170,6 +176,10 @@ export function claudeAccounts(samples) {
  * @param {Sample[]} b
  */
 function sameAccount(a, b) {
+  const weeks = (/** @type {Sample[]} */ g) => [...new Set(g.filter((s) => s.win === '7d').map((s) => s.reset))];
+  const apart = (/** @type {number} */ d) => Math.min(d % WEEK_S, WEEK_S - (d % WEEK_S));
+  const [wa, wb] = [weeks(a), weeks(b)];
+  if (wa.length && wb.length && !wb.some((r) => wa.some((q) => apart(Math.abs(r - q)) <= RESET_JITTER_S))) return false;
   let shared = false;
   const same = (/** @type {Sample} */ x, /** @type {Sample} */ s) => x.win === s.win && Math.abs(x.reset - s.reset) <= RESET_JITTER_S;
   // One representative reading per window of b; the status line runs this, so keep it to a few passes.
@@ -181,7 +191,7 @@ function sameAccount(a, b) {
     const merged = [...series, ...b.filter((x) => same(x, s))].sort((x, y) => x.t - y.t);
     let top = Number.NEGATIVE_INFINITY;
     for (const x of merged) {
-      if (x.pct < top - 0.5) return false;
+      if (x.pct < top - LAG_PCT) return false;
       top = Math.max(top, x.pct);
     }
   }
