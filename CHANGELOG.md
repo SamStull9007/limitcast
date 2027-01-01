@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.26.7 — 2027-01-01
 
 - `install`, `uninstall` and `doctor` treat a command as limitcast's only when it runs limitcast. A status line or hook whose path merely contains the word is left alone.
 - No hook approves a tool call. A read or search limit that is too large is now denied with the number to use, and a subagent model pin no longer skips your permission checks.
