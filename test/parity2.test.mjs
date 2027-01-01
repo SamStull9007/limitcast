@@ -239,12 +239,7 @@ test('tool names: Grok says server__tool and read_file, Codex and Claude say mcp
   assert.equal(grok('basic-memory__search_notes', { query: 'x', limit: 500 }), null, 'MCP argument semantics are unknown');
   assert.match(grok('read_file', { path: '/a' }).deny, /Read results average/);
   assert.equal(grok('read_file', { path: '/a', limit: 200 }), null);
-  const codex = toolLimitDecision(
-    'mcp__tool_router__call_tool',
-    { limit: 500 },
-    { 'mcp:tool_router': { avg: 9000, calls: 6 } },
-    { host: 'codex', rewrite: false },
-  );
+  const codex = toolLimitDecision('mcp__tool_router__call_tool', { limit: 500 }, { 'mcp:tool_router': { avg: 9000, calls: 6 } }, { host: 'codex' });
   assert.equal(codex, null);
   assert.match(
     toolNotice('basic-memory__search_notes', 'x'.repeat(100_000), { fresh: 5 }, undefined, 'grok'),

@@ -60,7 +60,7 @@ test.describe('token cuts', { concurrency: 1 }, () => {
     assert.match(toolLimitDecision('Read', { file_path: long }, readStats).deny, /offset and limit/);
     assert.match(toolLimitDecision('Read', { file_path: wide }, readStats).deny, /offset and limit/);
     assert.match(toolLimitDecision('Read', { file_path: join(dir, 'missing.js') }, readStats).deny, /offset and limit/);
-    assert.equal(toolLimitDecision('Read', { file_path: join(dir, 'missing.js'), limit: 900 }, readStats).updatedInput.limit, 400);
+    assert.match(toolLimitDecision('Read', { file_path: join(dir, 'missing.js'), limit: 900 }, readStats).deny, /400 or fewer/);
   });
 
   test('the live tool-limit matcher fires for HubSpot search/query and not for other MCP', () => {
@@ -97,13 +97,12 @@ test.describe('token cuts', { concurrency: 1 }, () => {
     assert.match(toolLimitDecision(search, {}, stats).deny, /no limit/);
     assert.equal(toolLimitDecision(search, { limit: 20 }, stats), null);
     assert.equal(toolLimitDecision(search, { limit: 100 }, stats), null);
-    assert.equal(toolLimitDecision(search, { limit: 500 }, stats).updatedInput.limit, 100);
-    const held = toolLimitDecision(search, { limit: 500 }, stats, { rewrite: false });
+    const held = toolLimitDecision(search, { limit: 500 }, stats);
     assert.match(held.deny, /asked for 500/);
     assert.equal(held.updatedInput, undefined);
     assert.equal(toolLimitDecision('mcp__claude_ai_HubSpot__query_crm_data', { sql: 'SELECT id FROM deals LIMIT 10' }, stats), null);
     assert.equal(toolLimitDecision('mcp__claude_ai_HubSpot__search_properties', { objectType: 'DEAL' }, stats), null);
-    assert.equal(toolLimitDecision('mcp__claude_ai_HubSpot__search_other', { limit: 500 }, stats).updatedInput.limit, 100);
+    assert.match(toolLimitDecision('mcp__claude_ai_HubSpot__search_other', { limit: 500 }, stats).deny, /100 or fewer/);
     assert.equal(toolLimitDecision('mcp__claude_ai_HubSpot__manage_crm_objects', { limit: 900 }, stats), null);
     assert.equal(toolLimitDecision('mcp__claude_ai_HubSpot__get_crm_objects', {}, stats), null);
     assert.equal(toolLimitDecision('mcp__claude_ai_HubSpot__search', { limit: 900 }, stats), null);
@@ -124,7 +123,7 @@ test.describe('token cuts', { concurrency: 1 }, () => {
       'view_image',
       { path: join(dir, 'big.png'), limit: 1 },
       { view_image: { avg: 67_000, calls: 12 } },
-      { host: 'codex', rewrite: false },
+      { host: 'codex' },
     );
     assert.match(denied.deny, /smaller image/);
     assert.equal(denied.updatedInput, undefined);

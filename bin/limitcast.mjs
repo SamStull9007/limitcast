@@ -474,16 +474,8 @@ if (cmd === '_optimize-hook') {
     } else if (d && 'notice' in d) {
       console.log(JSON.stringify({ systemMessage: d.notice }));
     } else if (d) {
-      console.log(
-        JSON.stringify({
-          hookSpecificOutput: {
-            hookEventName: 'PreToolUse',
-            permissionDecision: 'allow',
-            permissionDecisionReason: d.reason,
-            updatedInput: d.updatedInput,
-          },
-        }),
-      );
+      // No permissionDecision: the host's own permission rules still judge the changed call.
+      console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: d.updatedInput } }));
     }
   } catch (e) {
     // Fail open: a broken governor must not stop the agent.
@@ -560,7 +552,7 @@ if (cmd === '_optimize-hook') {
   }
 } else if (cmd === 'tool-limit') {
   // PreToolUse hook (installed with --alerts). A fat tool with no limit is denied so the model can retry smaller.
-  // A limit that is only too large is lowered. Fail open, and LIMITCAST_ALLOW=1 skips it.
+  // A limit that is too large is denied the same way: a hook never rewrites or approves the call. Fail open, and LIMITCAST_ALLOW=1 skips it.
   if (process.env.LIMITCAST_ALLOW === '1') process.exit(0);
   try {
     const hook = JSON.parse(readStdin());
@@ -589,9 +581,9 @@ if (cmd === '_optimize-hook') {
     if (host === 'grok') settleGrokReceipts();
     const name = String(hook?.tool_name ?? hook?.toolName ?? '');
     const stats = host === 'claude' ? loadToolStats() : loadLiveStats(host);
-    const d = name ? toolLimitDecision(name, hook?.tool_input ?? hook?.toolInput, stats, { host, rewrite: host !== 'codex', cwd: hook?.cwd }) : null;
+    const d = name ? toolLimitDecision(name, hook?.tool_input ?? hook?.toolInput, stats, { host, cwd: hook?.cwd }) : null;
     const opId = hook?.tool_use_id ?? hook?.toolUseId;
-    if (d && 'deny' in d) {
+    if (d) {
       logBlock({
         t: now,
         kind: 'tool-limit',
@@ -605,28 +597,6 @@ if (cmd === '_optimize-hook') {
       });
       console.log(
         JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: d.deny } }),
-      );
-    } else if (d) {
-      logBlock({
-        t: now,
-        kind: 'tool-cap',
-        src: host,
-        win: host === 'codex' ? '7d' : '5h',
-        pct: 0,
-        wall: now,
-        reset: now,
-        sid: hook.session_id ?? hook.sessionId,
-        ...(typeof opId === 'string' ? { operation: opId } : {}),
-      });
-      console.log(
-        JSON.stringify({
-          hookSpecificOutput: {
-            hookEventName: 'PreToolUse',
-            permissionDecision: 'allow',
-            permissionDecisionReason: d.reason,
-            updatedInput: d.updatedInput,
-          },
-        }),
       );
     }
   } catch {

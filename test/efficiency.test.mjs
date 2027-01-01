@@ -53,7 +53,7 @@ test('duplicate spawn: same session, type and prompt, and a stop clears the olde
   assert.equal(spawnIdentity({ tool_name: 'Agent', session_id: 's', tool_input: { subagent_type: 'Explore' } }), null);
 });
 
-test('fat tool calls: deny a missing limit, lower one that is too high, leave Bash and small tools alone', () => {
+test('fat tool calls: deny a missing limit or one that is too high, leave Bash and small tools alone', () => {
   const stats = {
     'mcp:claude_ai_HubSpot': { avg: 7700, calls: 12 },
     Read: { avg: 6000, calls: 4 },
@@ -69,7 +69,7 @@ test('fat tool calls: deny a missing limit, lower one that is too high, leave Ba
   const read = toolLimitDecision('Read', { file_path: 'a.js' }, stats);
   assert.match(read.deny, /offset and limit/);
   assert.equal(toolLimitDecision('Read', { file_path: 'a.js', limit: 200 }, stats), null);
-  assert.equal(toolLimitDecision('Read', { file_path: 'a.js', limit: 900 }, stats).updatedInput.limit, 400);
+  assert.match(toolLimitDecision('Read', { file_path: 'a.js', limit: 900 }, stats).deny, /400 or fewer.*asked for 900/);
   assert.match(toolLimitDecision('Grep', { pattern: 'x' }, stats).deny, /path or a glob/);
   assert.equal(toolLimitDecision('Grep', { pattern: 'x', path: 'src' }, stats), null);
   assert.equal(toolLimitDecision('Bash', { command: 'ls' }, stats), null);
@@ -192,7 +192,7 @@ test('CLI: duplicate spawns are held, a short idle is announced, and a fat call 
   assert.equal(open.hookSpecificOutput.permissionDecision, 'deny');
   assert.match(open.hookSpecificOutput.permissionDecisionReason, /no limit/);
   const capped = JSON.parse(run('tool-limit', JSON.stringify({ tool_name: 'Read', tool_input: { file_path: 'a', limit: 1000 } })).toString());
-  assert.equal(capped.hookSpecificOutput.updatedInput.limit, 400);
+  assert.match(capped.hookSpecificOutput.permissionDecisionReason, /400 or fewer/);
   assert.equal(run('tool-limit', JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'ls' } })).toString(), '');
   assert.match(readFileSync(join(state, 'guard.jsonl'), 'utf8'), /"kind":"duplicate"/);
   assert.match(readFileSync(join(state, 'guard.jsonl'), 'utf8'), /"kind":"cold-notice"/);

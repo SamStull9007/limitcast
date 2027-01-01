@@ -134,34 +134,19 @@ export function findLimits(input) {
  * Cap a HubSpot search page. A limit already within the cap is left as the caller set it.
  * @param {any} obj
  * @param {ToolStat} stat
- * @param {boolean} rewrite
  */
-function pageDecision(obj, stat, rewrite) {
+function pageDecision(obj, stat) {
   const limits = findLimits(obj);
   if (limits.some((f) => f.value > 0 && f.value <= MCP_CAP)) return null;
   const big = limits.find((f) => f.value > MCP_CAP);
-  if (big && !rewrite) {
-    return {
-      deny: `limitcast: HubSpot search results average ≈${k(stat.avg)} tokens a call over ${stat.calls} calls. Use a limit of ${MCP_CAP} or fewer (this call asked for ${big.value}), then retry. Set LIMITCAST_ALLOW=1 to run it as written.`,
-    };
-  }
   if (big) {
     return {
-      updatedInput: setAt(obj, big.path, MCP_CAP),
-      reason: `limitcast: HubSpot search results average ≈${k(stat.avg)} tokens a call, so this limit was lowered to ${MCP_CAP}. Set LIMITCAST_ALLOW=1 to keep ${big.value}.`,
+      deny: `limitcast: HubSpot search results average ≈${k(stat.avg)} tokens a call over ${stat.calls} calls. Use a limit of ${MCP_CAP} or fewer (this call asked for ${big.value}), then retry. Set LIMITCAST_ALLOW=1 to run it as written.`,
     };
   }
   return {
     deny: `limitcast: HubSpot search results average ≈${k(stat.avg)} tokens a call over ${stat.calls} calls. This call sets no limit. Add a limit of ${MCP_CAP} or fewer, then retry. Set LIMITCAST_ALLOW=1 to run it as written.`,
   };
-}
-
-function setAt(input, path, value) {
-  const copy = structuredClone(input);
-  let node = copy;
-  for (let i = 0; i < path.length - 1; i++) node = node[path[i]];
-  node[path[path.length - 1]] = value;
-  return copy;
 }
 
 const k = (/** @type {number} */ n) => `${Math.max(1, Math.round(n / 1000))}k`;
@@ -233,15 +218,14 @@ function imageBytes(obj, cwd) {
 
 /**
  * What to do with one tool call, or null to leave it alone.
- * Deny reaches the model as the hook reason so it can retry with a limit. A cap rewrites the arguments in place.
+ * Deny reaches the model as the hook reason so it can retry with a limit. Arguments are never rewritten.
  * @param {string} toolName
  * @param {unknown} input
  * @param {Record<string, ToolStat>} stats
- * @param {{host?:'claude'|'codex'|'grok', rewrite?:boolean, cwd?:unknown}} [o] rewrite: false for a host that may not honor a rewritten
- *   input (Codex), so a limit that is too large is denied with the number to use instead of being lowered in place
- * @returns {{deny:string}|{updatedInput:any, reason:string}|null}
+ * @param {{host?:'claude'|'codex'|'grok', cwd?:unknown}} [o]
+ * @returns {{deny:string}|null}
  */
-export function toolLimitDecision(toolName, input, stats, { host = 'claude', rewrite = true, cwd } = {}) {
+export function toolLimitDecision(toolName, input, stats, { host = 'claude', cwd } = {}) {
   const key = toolKey(toolName, host);
   const paged = pagedHubSpot(toolName, host);
   if ((toolName.startsWith('mcp__') || key.startsWith('mcp:')) && !paged) return null;
@@ -260,7 +244,7 @@ export function toolLimitDecision(toolName, input, stats, { host = 'claude', rew
   }
   if (paged) {
     if (!PAGED_HUBSPOT.has(paged.tool) && !findLimits(obj).length) return null;
-    return pageDecision(obj, stat, rewrite);
+    return pageDecision(obj, stat);
   }
   if (toolName === 'Grep' || key === 'Grep') {
     const path = /** @type {any} */ (obj).path ?? /** @type {any} */ (obj).file_path;
@@ -278,15 +262,9 @@ export function toolLimitDecision(toolName, input, stats, { host = 'claude', rew
   if (limits.some((f) => f.value > 0 && f.value <= cap)) return null;
   const big = limits.find((f) => f.value > cap);
   const label = toolName === 'Read' || key === 'Read' ? 'Read' : key.replace(/^mcp:/, '');
-  if (big && !rewrite) {
-    return {
-      deny: `limitcast: ${label} results average ≈${k(stat.avg)} tokens a call over ${stat.calls} calls. Use a limit of ${cap} or fewer (this call asked for ${big.value}), then retry. Set LIMITCAST_ALLOW=1 to run it as written.`,
-    };
-  }
   if (big) {
     return {
-      updatedInput: setAt(obj, big.path, cap),
-      reason: `limitcast: ${label} results average ≈${k(stat.avg)} tokens a call, so this limit was lowered to ${cap}. Set LIMITCAST_ALLOW=1 to keep ${big.value}.`,
+      deny: `limitcast: ${label} results average ≈${k(stat.avg)} tokens a call over ${stat.calls} calls. Use a limit of ${cap} or fewer (this call asked for ${big.value}), then retry. Set LIMITCAST_ALLOW=1 to run it as written.`,
     };
   }
   const what =

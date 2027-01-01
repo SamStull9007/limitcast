@@ -4,14 +4,13 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { grokDoctor, grokHome, grokPresent, installGrok, uninstallGrok } from './grok.mjs';
-import { shellQuote as q, shellPath, shellPathname } from './platform.mjs';
+import { shellQuote as q, runsLimitcast, shellPath, shellPathname } from './platform.mjs';
 import { stateDir } from './store.mjs';
 import { TOOL_LIMIT_MATCHER } from './toollimit.mjs';
 import { editFiles, readText } from './transaction.mjs';
 
 export const settingsPath = () => join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'settings.json');
 export const codexHooksPath = () => join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'hooks.json');
-const MARK = 'limitcast';
 // Codex reports the tool with a namespace prefix (e.g. "collaborationspawn_agent"); match it anywhere.
 const CODEX_MATCHER = '.*spawn_agent.*';
 
@@ -94,7 +93,7 @@ function installSettings(
   const cfg = read(path);
   const changes = [];
   const current = cfg.statusLine?.command;
-  if (!current?.includes(MARK)) {
+  if (!runsLimitcast(current, 'statusline')) {
     cfg.statusLine = {
       ...(cfg.statusLine ?? { type: 'command' }),
       type: 'command',
@@ -312,7 +311,7 @@ function uninstallSettings({ path = settingsPath(), codexPath = codexHooksPath()
   const write = (path, cfg) => files.write(path, `${JSON.stringify(cfg, null, 2)}\n`);
   const cfg = read(path);
   const changes = [];
-  if (cfg.statusLine?.command?.includes(MARK)) {
+  if (runsLimitcast(cfg.statusLine?.command, 'statusline')) {
     const prev = wrappedCommand(cfg.statusLine.command);
     if (prev) cfg.statusLine.command = prev;
     else delete cfg.statusLine;
@@ -377,27 +376,24 @@ export function wrappedCommand(command) {
 export function installedFeatures(path = settingsPath()) {
   const cfg = readSettings(path);
   return {
-    statusLine: Boolean(cfg.statusLine?.command?.includes(MARK)),
+    statusLine: runsLimitcast(cfg.statusLine?.command, 'statusline'),
     guard: (cfg.hooks?.PreToolUse ?? []).some(isGuard),
     alerts: (cfg.hooks?.SessionStart ?? []).some(isAlert),
     ...((cfg.hooks?.SessionStart ?? []).some(isOptimizer) ? { optimize: true } : {}),
   };
 }
 
-/** @param {any} h */
-const isGuard = (h) =>
-  (h.hooks ?? []).some((/** @type {any} */ x) => typeof x.command === 'string' && x.command.includes(MARK) && /\bguard\b/.test(x.command));
-/** @param {RegExp} re @returns {(h:any)=>boolean} */
-const runs = (re) => (h) =>
-  (h.hooks ?? []).some((/** @type {any} */ x) => typeof x.command === 'string' && x.command.includes(MARK) && re.test(x.command));
-const isAlert = runs(/\bdrift --hook\b/);
-const isPromptCheck = runs(/\bprompt-check\b/);
-const isReceipt = runs(/\bsubagent-receipt\b/);
-const isToolCheck = runs(/\btool-check\b/);
-const isToolLimit = runs(/\btool-limit\b/);
-const isRunBudget = runs(/\brun-budget\b/);
-const isCodexNotify = runs(/\bcodex-notify\b/);
-const isOptimizer = runs(/\b_optimize-hook\b/);
+/** @param {string} sub @returns {(h:any)=>boolean} */
+const runs = (sub) => (h) => (h.hooks ?? []).some((/** @type {any} */ x) => runsLimitcast(x.command, sub));
+const isGuard = runs('guard');
+const isAlert = runs('drift --hook');
+const isPromptCheck = runs('prompt-check');
+const isReceipt = runs('subagent-receipt');
+const isToolCheck = runs('tool-check');
+const isToolLimit = runs('tool-limit');
+const isRunBudget = runs('run-budget');
+const isCodexNotify = runs('codex-notify');
+const isOptimizer = runs('_optimize-hook');
 
 /** Append `--notice` to our optimizer invocation, inside a user's wrapper when there is one. @param {string} command */
 const addNotice = (command) => command.replace(/(\b_optimize-hook --src [^\s'"]+)/, '$1 --notice');
@@ -514,13 +510,13 @@ export function doctor({ path = settingsPath(), codexPath = codexHooksPath(), sa
   }
   const sl = /** @type {any} */ (cfg).statusLine?.command ?? '';
   out.push({
-    ok: sl.includes(MARK),
-    line: sl.includes(MARK) ? 'Status-line recorder installed' : 'Status-line recorder missing: run `limitcast install`',
+    ok: runsLimitcast(sl, 'statusline'),
+    line: runsLimitcast(sl, 'statusline') ? 'Status-line recorder installed' : 'Status-line recorder missing: run `limitcast install`',
   });
   const launcher = /(?:^| )'((?:[^']|'\\'')*limitcast-hook\.sh)'|(?:^| )([^' ]*limitcast-hook\.sh)/.exec(sl);
   const launcherFile = launcher ? (launcher[1] ?? launcher[2]).replace(/'\\''/g, "'") : null;
   const targets = launcherFile ? launcherTargets(launcherFile) : null;
-  if (sl.includes(MARK) && targets) {
+  if (runsLimitcast(sl, 'statusline') && targets) {
     const ok = Boolean(targets.node && existsSync(targets.node) && targets.bin && existsSync(targets.bin));
     out.push({
       ok,
@@ -528,7 +524,7 @@ export function doctor({ path = settingsPath(), codexPath = codexHooksPath(), sa
         ? 'Hook launcher points at this Node and limitcast'
         : 'Node or limitcast moved (a Node upgrade?): hooks fall back to `limitcast` on PATH. Fix: `limitcast doctor --fix`',
     });
-  } else if (sl.includes(MARK)) {
+  } else if (runsLimitcast(sl, 'statusline')) {
     // Installed before 0.10: settings call node directly.
     const exe = sl.match(/^'([^']+)'|^(\S+)/);
     const exePath = exe?.[1] ?? exe?.[2];

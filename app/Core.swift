@@ -416,7 +416,6 @@ private func selfTestCLI(_ check: (Bool, String) -> Void) {
   run(Cmd.runTokens(200_000)); check(config().subagentRunTokens == 200_000, "run tokens")
   run(Cmd.grokCap("5h", 40)); run(Cmd.grokCap("7d", 300)); check(config().grok5h == 40 && config().grok7d == 300, "grok caps")
   run(Cmd.updateCheck(true)); check(config().updateCheck, "update check on")
-  run(Cmd.channel("ntfy", "selftest-topic")); check(fm.fileExists(atPath: state.appendingPathComponent("notify.json").path), "ntfy channel saved")
   run(Cmd.plan(nil)); check(config().plan == nil, "plan off")
   run(Cmd.todayHold(false)); check(!config().todayHold, "today hold off")
   run(Cmd.subagents(nil)); check(config().subagentBudget == nil, "subagent budget off")

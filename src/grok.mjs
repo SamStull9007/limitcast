@@ -1,9 +1,11 @@
 // @ts-check
+
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { codexServers, setEnabled } from './codex.mjs';
 import { windowMs } from './forecast.mjs';
+import { runsLimitcast } from './platform.mjs';
 import { callCost, priceTable } from './prices.mjs';
 import { KEEP_MS, renameRetrying, stateDir, updateConfig, withStateLock } from './store.mjs';
 import { TOOL_LIMIT_MATCHER } from './toollimit.mjs';
@@ -24,7 +26,7 @@ const norm = (/** @type {string} */ s) => s.toLowerCase().replace(/[^a-z0-9]/g, 
 
 /** True when this command already runs limitcast's statusline (bin or `limitcast-hook.sh`). */
 export function isLimitcastStatus(s) {
-  return typeof s === 'string' && s.includes(MARK) && /\bstatusline\b/.test(s);
+  return runsLimitcast(s, 'statusline');
 }
 
 /** Grok is present when it has a config or sessions, not merely an empty GROK_HOME (tests create one). */
@@ -934,9 +936,7 @@ function grokHookSettings(text) {
         entry.hooks.some(
           (h) =>
             !h ||
-            typeof h.command !== 'string' ||
-            !h.command.includes(MARK) ||
-            !/\b(?:guard|subagent-receipt|tool-check|tool-limit|drift --hook|prompt-check)\b/.test(h.command),
+            !['guard', 'subagent-receipt', 'tool-check', 'tool-limit', 'drift --hook', 'prompt-check'].some((sub) => runsLimitcast(h?.command, sub)),
         )
       )
         throw new Error('preserve Grok hook file with commands not owned by Limitcast');

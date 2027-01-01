@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `install`, `uninstall` and `doctor` treat a command as limitcast's only when it runs limitcast. A status line or hook whose path merely contains the word is left alone.
+- No hook approves a tool call. A read or search limit that is too large is now denied with the number to use, and a subagent model pin no longer skips your permission checks.
+- Building the Mac app no longer posts a test message to ntfy.sh.
+
 ## 0.26.6 — 2026-12-29
 
 - The first `limitcast install --guard` defaults to three general-purpose subagent starts per session across Claude Code, Codex, and Grok. Existing guard installations and saved budgets keep their settings.

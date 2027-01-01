@@ -25,6 +25,13 @@ export function shellPath() {
 export const shellPathname = (path) => (process.platform === 'win32' ? path.replace(/\\/g, '/') : path);
 export const shellQuote = (s) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
 
+// Our launcher, script or binary directly followed by a subcommand. A user's path that only contains the name is not ours.
+const OURS =
+  /(?:^|[\s'"/\\])limitcast(?:-hook\.sh|\.mjs|\.cmd|\.exe|@[\w.-]+)?['"\\]*\s+(statusline|guard|run-budget|prompt-check|subagent-receipt|drift --hook|tool-check|tool-limit|codex-notify|_optimize-hook)(?![\w.-])/g;
+
+/** True when the command invokes limitcast (with `sub`, that subcommand). */
+export const runsLimitcast = (command, sub) => typeof command === 'string' && [...command.matchAll(OURS)].some((m) => !sub || m[1] === sub);
+
 /** Bash runs npm shims on Windows without interpolating their arguments into shell code. */
 export function hostCommand(command, args) {
   if (process.platform !== 'win32') return [command, args];
