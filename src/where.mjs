@@ -6,7 +6,7 @@ import { fmt } from './report.mjs';
 import { attachmentPieces, pieceDiff } from './startup.mjs';
 import { stateDir, writeAtomic } from './store.mjs';
 import { BIG_RESULT, tipFor, toolKey } from './toolcheck.mjs';
-import { jsonlFiles, jsonlLines } from './usage.mjs';
+import { jsonlFiles, jsonlLines, oldestFirst } from './usage.mjs';
 
 // `limitcast report --why`: where the new tokens went, which is what moves the limit (cached reads barely count).
 // A model call's new tokens are input + cache writes + output. The input of call i is what entered the context since
@@ -87,6 +87,7 @@ export async function readCalls(file) {
         entry: String(ev.entrypoint ?? ''),
         project: ev.cwd ?? '',
         model: String(m.model ?? ''),
+        ...(id !== ':' ? { id } : {}),
       };
       calls.set(id === ':' ? `line${calls.size}` : id, c);
     }
@@ -683,7 +684,7 @@ export function hostWhyReport(rows, { since, now, src }) {
   return lines.join('\n');
 }
 
-const CACHE_VERSION = 5; // 5: Windows subagent paths; 4: U+2028 records; 2: first prompt; 3: model per call and subagent type
+const CACHE_VERSION = 6; // 6: message ids, to count copied calls once; 5: Windows subagent paths; 4: U+2028 records; 2: first prompt; 3: model per call and subagent type
 const CACHE_KEEP_MS = 35 * 86400_000;
 const cacheFile = () => join(stateDir(), 'where-cache.json');
 
@@ -728,5 +729,14 @@ export async function whySessions(root, since) {
   } catch {
     /* a cache: the next run just reads the transcripts */
   }
-  return files.map((f) => next[f].c);
+  // A resumed or forked chat copies earlier calls into a new file: count each message once, in the oldest file.
+  const counted = new Set();
+  return oldestFirst(files).map((f) =>
+    next[f].c.filter((c) => {
+      if (!c.id) return true;
+      if (counted.has(c.id)) return false;
+      counted.add(c.id);
+      return true;
+    }),
+  );
 }

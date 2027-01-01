@@ -67,6 +67,8 @@ export function writeAtomic(/** @type {string} */ path, /** @type {string} */ te
 }
 
 const LOCK_WAIT_MS = 10_000;
+// No change takes minutes, so an older lock is dead even if its pid now belongs to another process.
+const LOCK_STALE_MS = 5 * 60_000;
 
 function releaseLock(lock, owner) {
   try {
@@ -112,6 +114,10 @@ export function withStateLock(change, lockName = 'config.json.lock') {
           const pid = /^(\d+)-[a-f0-9-]+$/.exec(other)?.[1];
           if (!pid) continue;
           try {
+            if (Date.now() - statSync(join(lock, other)).mtimeMs > LOCK_STALE_MS) {
+              releaseLock(lock, other);
+              continue;
+            }
             process.kill(Number(pid), 0);
           } catch (error) {
             if (error.code === 'ESRCH') releaseLock(lock, other);

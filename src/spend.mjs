@@ -4,7 +4,7 @@ import { basename, dirname, join } from 'node:path';
 import { costOf, fmtUsd } from './prices.mjs';
 import { fmt } from './report.mjs';
 import { stateDir, updateConfig } from './store.mjs';
-import { claudeUsage } from './usage.mjs';
+import { claudeUsage, jsonlLinesSync } from './usage.mjs';
 
 // A dollar cap per Claude Code session, for people who pay by the token. The cost is the API-equivalent list price of
 // everything the session sent: its own transcript plus the subagents it started. At 80% a notice; at the cap the next
@@ -49,7 +49,7 @@ export function sessionCost(transcript) {
   const calls = [];
   try {
     for (const f of files) {
-      for (const line of readFileSync(f, 'utf8').split('\n')) {
+      for (const line of jsonlLinesSync(f)) {
         const u = claudeUsage(line, seen, session);
         if (u) calls.push(u);
       }
@@ -105,7 +105,8 @@ export function promptSpend(hook, cap = getSessionCap()) {
   const s = sessionCost(hook?.transcript_path);
   if (!s) return null;
   const level = capLevel(s.usd, cap);
-  if (!level || !firstAtLevel(String(hook?.session_id ?? ''), level)) return null;
+  // Keyed by the cap too: a raised cap starts its notices over.
+  if (!level || !firstAtLevel(`${hook?.session_id ?? ''}@${cap}`, level)) return null;
   const note = unpricedNote(s);
   if (level >= 1) {
     return {

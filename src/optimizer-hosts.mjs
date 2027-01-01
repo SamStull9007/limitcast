@@ -43,7 +43,7 @@ export function installOptimizerHost(
     const extension = fileURLToPath(new URL('./pi-extension.mjs', import.meta.url));
     if (cfg.extensions !== undefined && !Array.isArray(cfg.extensions)) throw new Error('Pi extensions must be an array');
     cfg.extensions = (cfg.extensions ?? []).filter(
-      (p) => typeof p !== 'string' || (!/(?:^|\/)limitcast(?:\/|$).*\/pi-extension\.mjs$/.test(p) && p !== extension),
+      (p) => typeof p !== 'string' || (!/(?:^|\/)limitcast(?:\/|$).*\/pi-extension\.mjs$/.test(p.replace(/\\/g, '/')) && p !== extension),
     );
     if (!undo) cfg.extensions.push(extension);
   }

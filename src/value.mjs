@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { limitChangeMessage, windowPct } from './calibrate.mjs';
 import { blockOutcomes, limitHits } from './results.mjs';
 import { startupBreakdown } from './startup.mjs';
-import { stateDir } from './store.mjs';
+import { stateDir, writeAtomic } from './store.mjs';
 import { claudeUsage, jsonlLines } from './usage.mjs';
 
 // The value record: what limitcast did for you since you installed it, kept beyond the 8 days of raw readings.
@@ -50,7 +50,7 @@ export function dailyDue(now) {
 /** @param {Value} v */
 export function saveValue(v) {
   mkdirSync(stateDir(), { recursive: true });
-  writeFileSync(file(), JSON.stringify(v));
+  writeAtomic(file(), JSON.stringify(v));
 }
 
 /**
@@ -150,9 +150,23 @@ export async function scanSessions(v, { root, baseline, now }) {
   return v;
 }
 
+/**
+ * Sessions with each call counted once: a resumed or forked chat repeats the earlier ones, timestamps and all.
+ * @param {SessionValue[]} sessions
+ */
+function ownCalls(sessions) {
+  const seen = new Set();
+  return sessions.map((s) => {
+    if (!Array.isArray(s.calls)) return s;
+    const calls = s.calls.filter((t) => !seen.has(t));
+    for (const t of calls) seen.add(t);
+    return { ...s, calls, turns: s.turns - (s.calls.length - calls.length) };
+  });
+}
+
 /** @param {Value} v */
 export function valueTotals(v) {
-  const sessions = Object.values(v.sessions);
+  const sessions = ownCalls(Object.values(v.sessions));
   const hits = Object.values(v.hits);
   const leads = hits.flatMap((h) => (h.lead === null ? [] : [h.lead]));
   const blocks = Object.values(v.blocks);
@@ -190,7 +204,7 @@ export function valuePeriod(v, since, until) {
   let tokens = 0;
   let sessions = 0;
   let legacy = 0;
-  for (const s of Object.values(v.sessions)) {
+  for (const s of ownCalls(Object.values(v.sessions))) {
     if (!Array.isArray(s.calls)) {
       if (s.at < until) legacy++;
       continue;

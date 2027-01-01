@@ -35,6 +35,7 @@ export function codexHooks({ cwd = homedir(), timeoutMs = 15_000, command = ['co
     };
     const timer = setTimeout(() => finish(null), timeoutMs);
     child.on('error', () => finish(null));
+    child.stdin.on('error', () => finish(null)); // Codex exited before reading: EPIPE
     child.on('exit', () => finish(null));
     /** @param {unknown} msg */
     const send = (msg) => child.stdin.write(`${JSON.stringify(msg)}\n`);

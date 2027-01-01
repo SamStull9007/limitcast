@@ -713,7 +713,7 @@ if (cmd === '_optimize-hook') {
     console.log(id === 'off' ? 'Plan forgotten.' : `Plan set to Claude ${PLANS[/** @type {keyof typeof PLANS} */ (id)].name}. Run: limitcast plan`);
     process.exit(0);
   }
-  const planDays = Math.max(1, Number(flag('--days') ?? 28));
+  const planDays = flag('--days') == null ? 28 : days();
   recordPeaks(load(now - KEEP_MS), now);
   const plan = getPlan();
   const prices = planPrices();
@@ -728,7 +728,7 @@ if (cmd === '_optimize-hook') {
   const used = (await readUsage(now - planDays * 86400_000, {})).filter((u) => u.src === 'claude');
   const cost = costOf(used);
   if (plan && cost.priced) {
-    const span = Math.min(planDays, Math.max(1, (now - Math.min(...used.map((u) => u.t))) / 86400_000));
+    const span = Math.min(planDays, Math.max(1, (now - used.reduce((first, u) => Math.min(first, u.t), now)) / 86400_000));
     out.push(
       '',
       `At API list prices your Claude Code tokens of the last ${Math.round(span)} days would have cost ${fmtUsd(cost.total)} (about ${fmtUsd((cost.total * 30) / span)} a month at this pace), against ${fmtUsd(prices[plan])} for your plan.`,

@@ -1140,13 +1140,10 @@ function grokCosts(root, since) {
 function turnUsd(turn, table) {
   const ticks = turn?.costUsdTicks == null ? NaN : Number(turn.costUsdTicks);
   if (Number.isFinite(ticks) && ticks >= 0) return ticks / TICKS;
-  const models = turn?.modelUsage && typeof turn.modelUsage === 'object' ? Object.entries(turn.modelUsage) : [];
-  const parts = models.length > 1 ? models.map(([model, m]) => ({ ...m, primaryModelId: model, endedAt: turn.endedAt })) : [turn];
   let usd = 0;
   let any = false;
-  for (const part of parts) {
-    const [u] = grokUsage({ turns: [part] }, '', '');
-    const cost = u ? callCost(u, table) : null;
+  for (const u of grokUsage({ turns: [turn] }, '', '')) {
+    const cost = callCost(u, table);
     if (cost === null) continue;
     any = true;
     usd += cost;

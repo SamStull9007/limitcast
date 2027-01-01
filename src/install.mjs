@@ -83,12 +83,27 @@ export function install(options) {
   return editFiles(join(stateDir(), 'install-state.json'), (files) => installSettings(options, files));
 }
 
+// Our own command at the start of the line, as `[node|sh] limitcast… statusline`. Anything before it is your wrapper.
+const WORD = (inner) => `(?:'[^']*${inner}'|[^\\s'"]*${inner})`;
+const OWN_STATUSLINE = new RegExp(
+  `^(?:${WORD('(?:node|sh)(?:\\.exe)?')}\\s+)?(?:'[^']*limitcast[^']*'|[^\\s'"]*limitcast[^\\s'"]*)\\s+statusline(?![\\w.-])`,
+);
+
+/** Follow a linked settings file (a dotfiles folder) so it is edited in place and stays a link. @param {string} path */
+function linked(path) {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
 function installSettings(
   { guard, alerts = false, optimize = false, path = settingsPath(), codexPath = codexHooksPath(), grokDir = grokHome(), self },
   files,
 ) {
-  const read = (path) => readHookSettings(path, files.read);
-  const write = (path, cfg) => files.write(path, `${JSON.stringify(cfg, null, 2)}\n`);
+  const read = (path) => readHookSettings(linked(path), files.read);
+  const write = (path, cfg) => files.write(linked(path), `${JSON.stringify(cfg, null, 2)}\n`);
   if (self === undefined) self = selfCommand(files);
   const cfg = read(path);
   const changes = [];
@@ -100,9 +115,11 @@ function installSettings(
       command: current ? `${self} statusline -- sh -c ${q(current)}` : `${self} statusline`,
     };
     changes.push(current ? 'wrapped your status line' : 'added a status line');
-  } else {
-    cfg.statusLine.command = current.replace(/^.*? statusline\b/, `${self} statusline`);
+  } else if (OWN_STATUSLINE.test(current)) {
+    cfg.statusLine.command = current.replace(OWN_STATUSLINE, () => `${self} statusline`);
     changes.push('status line already installed (command path refreshed)');
+  } else {
+    changes.push('status line already installed (your wrapper left as it is)');
   }
   if (guard) {
     upsertGuard(cfg, { matcher: 'Task|Agent', hooks: [{ type: 'command', command: `${self} guard`, timeout: 10 }] });
@@ -163,7 +180,6 @@ function installSettings(
       { matcher: 'Bash|view_image|mcp__.*', hooks: [{ type: 'command', command: `${self} tool-check --src codex`, timeout: 10 }] },
       isToolCheck,
     );
-    removeHooks(codex, 'PreToolUse', isToolLimit);
     upsertHook(
       codex,
       'PreToolUse',
@@ -307,8 +323,8 @@ export function uninstall(options = {}) {
 }
 
 function uninstallSettings({ path = settingsPath(), codexPath = codexHooksPath(), grokDir = grokHome() }, files) {
-  const read = (path) => readHookSettings(path, files.read);
-  const write = (path, cfg) => files.write(path, `${JSON.stringify(cfg, null, 2)}\n`);
+  const read = (path) => readHookSettings(linked(path), files.read);
+  const write = (path, cfg) => files.write(linked(path), `${JSON.stringify(cfg, null, 2)}\n`);
   const cfg = read(path);
   const changes = [];
   if (runsLimitcast(cfg.statusLine?.command, 'statusline')) {

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Resumed and forked chats count their copied calls once.
+- A raised session cap gives its notice and hold again, and the cap reads very large transcripts.
+- `install` keeps a wrapped status line and the position of your Codex hooks, and writes through a linked settings file.
+- Sessions checking at once send one notification, and a lock left by a reused process id clears itself after five minutes.
+- `plan` works on very long histories and rejects a bad `--days`; long-term history files are written whole.
+- Grok turns that used several models are priced the same everywhere. The menu panel keeps custom config folders. `doctor` no longer crashes when Codex exits early, and Windows cleans up the old Pi extension.
+
 ## 0.26.9 — 2027-01-01
 
 - Sessions of one Claude account are no longer treated as several accounts when one reports a few points behind another. That had left concurrent sessions out of forecasts, subagent budgets and the calibration, which is made again at the next daily rollup.

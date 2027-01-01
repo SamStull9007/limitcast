@@ -1,9 +1,9 @@
 // @ts-check
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { claudeAccounts } from './forecast.mjs';
 import { fmtUsd } from './prices.mjs';
-import { stateDir, updateConfig } from './store.mjs';
+import { stateDir, updateConfig, writeAtomic } from './store.mjs';
 
 // `limitcast plan`: does your Claude plan fit how much you use? From a long-lived record of the peak of every
 // 5-hour and weekly window (the samples themselves are only kept for 8 days), it says whether you hit your limits often
@@ -104,7 +104,7 @@ export function loadPeaks() {
 export function recordPeaks(samples, now) {
   try {
     mkdirSync(stateDir(), { recursive: true });
-    writeFileSync(peaksFile(), JSON.stringify({ v: 1, cycles: foldPeaks(loadPeaks(), samples, now) }));
+    writeAtomic(peaksFile(), JSON.stringify({ v: 1, cycles: foldPeaks(loadPeaks(), samples, now) }));
   } catch {
     /* a record: the next run adds the readings again */
   }

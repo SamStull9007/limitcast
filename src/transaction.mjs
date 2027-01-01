@@ -35,7 +35,7 @@ export function editFiles(ledger, change) {
 
 export function readText(path) {
   try {
-    if (!lstatSync(path).isFile()) throw new Error('refusing non-file configuration or recovery record');
+    if (!lstatSync(path).isFile()) throw new Error(`refusing a link or non-file as configuration or recovery record: ${path}`);
     return readFileSync(path, 'utf8');
   } catch (error) {
     if (error.code === 'ENOENT') return null;

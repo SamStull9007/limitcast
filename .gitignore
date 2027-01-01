@@ -1,4 +1,5 @@
 node_modules/
+.claude/
 *.tgz
 
 # Private operator tools and research are maintained outside this repository.

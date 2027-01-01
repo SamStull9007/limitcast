@@ -1,7 +1,8 @@
 // @ts-check
-import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { closeSync, createReadStream, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, sep } from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import { geminiProjectName, geminiProjects, geminiRoot, geminiUsage } from './gemini.mjs';
 import { stateDir, writeAtomic } from './store.mjs';
 
@@ -58,6 +59,7 @@ export function claudeUsage(line, seen, session) {
     cacheRead: u.cache_read_input_tokens ?? 0,
     output: u.output_tokens ?? 0,
     ...(ev.entrypoint ? { entry: String(ev.entrypoint) } : {}),
+    ...(id !== ':' ? { id } : {}),
   };
 }
 
@@ -160,7 +162,15 @@ export function codexUsage(line, st, session) {
 export function grokUsage(ledger, session, project, sidechain = false) {
   /** @type {Usage[]} */
   const out = [];
-  for (const turn of Array.isArray(ledger?.turns) ? ledger.turns : []) {
+  const turns = Array.isArray(ledger?.turns) ? ledger.turns : [];
+  // Grok Build records no cost, so a turn that used several models is split and priced model by model.
+  const parts = turns.flatMap((/** @type {any} */ turn) => {
+    const models = Object.entries(turn?.modelUsage ?? {});
+    const recorded = turn?.costUsdTicks != null && Number(turn.costUsdTicks) >= 0;
+    if (recorded || models.length < 2) return [turn];
+    return models.map(([model, m]) => ({ .../** @type {object} */ (m), primaryModelId: model, endedAt: turn.endedAt }));
+  });
+  for (const turn of parts) {
     const t = Date.parse(turn?.endedAt);
     if (!Number.isFinite(t)) continue;
     const cacheRead = turn.cachedReadTokens ?? 0;
@@ -300,7 +310,9 @@ export async function readUsage(since, roots = {}, activity) {
     next[file] = entry;
     return entry;
   };
-  for (const file of jsonlFiles(roots.claude ?? claudeRoot(), since, () => true)) {
+  // A resumed or forked chat copies earlier calls into a new file: count each message once, in the oldest file.
+  const counted = new Set();
+  for (const file of oldestFirst(jsonlFiles(roots.claude ?? claudeRoot(), since, () => true))) {
     const e = await cached(file, async (f) => {
       const seen = new Set();
       const session = basename(f, '.jsonl');
@@ -314,7 +326,11 @@ export async function readUsage(since, roots = {}, activity) {
       }
       return { u, a: { skills: [...act.skills], mcp: [...act.mcp], observed: act.observed, complete: act.complete } };
     });
-    for (const u of e.u) if (u.t >= since) out.push(u);
+    for (const u of e.u) {
+      if (u.t < since || (u.id && counted.has(u.id))) continue;
+      if (u.id) counted.add(u.id);
+      out.push(u);
+    }
     if (activity && e.a) {
       activity.observed ||= e.a.observed === true;
       activity.complete &&= e.a.complete === true;
@@ -368,7 +384,7 @@ export async function readUsage(since, roots = {}, activity) {
 }
 
 const CACHE_KEEP_MS = 35 * 86400_000;
-const USAGE_CACHE_VERSION = 8; // 8: Claude subagent records carry the parent session; 7: U+2028 inside a record no longer marks it torn; 6: text-block slash commands; 5: activity completeness. Re-read older entries before pruning.
+const USAGE_CACHE_VERSION = 9; // 9: message ids, to count copied calls once; 8: Claude subagent records carry the parent session; 7: U+2028 inside a record no longer marks it torn; 6: text-block slash commands; 5: activity completeness. Re-read older entries before pruning.
 const usageCacheFile = () => join(stateDir(), 'usage-cache.json');
 
 /** @returns {Record<string, {s:number, m:number, u:Usage[], a?:{skills:string[], mcp:string[], observed:boolean, complete:boolean}}>} */
@@ -432,6 +448,32 @@ export async function* jsonlLines(file) {
 }
 
 /**
+ * jsonlLines for a hook that cannot wait on a stream. Reads in pieces: one string of a whole transcript fails
+ * above about 512 MB.
+ * @param {string} file
+ */
+export function* jsonlLinesSync(file) {
+  const fd = openSync(file, 'r');
+  try {
+    const buffer = Buffer.alloc(1 << 16);
+    const decoder = new StringDecoder('utf8');
+    /** @type {string[]} */
+    let parts = [];
+    for (let n = readSync(fd, buffer); n > 0; n = readSync(fd, buffer)) {
+      const pieces = decoder.write(buffer.subarray(0, n)).split('\n');
+      parts.push(pieces[0]);
+      for (let i = 1; i < pieces.length; i++) {
+        yield parts.join('');
+        parts = [pieces[i]];
+      }
+    }
+    yield parts.join('') + decoder.end();
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
  * A file's mtime in ms, or -Infinity when it cannot be read: a dangling symlink or a file removed mid-scan
  * drops out of the scan instead of crashing it.
  * @param {string} p
@@ -442,6 +484,17 @@ export function mtimeMs(p) {
   } catch {
     return Number.NEGATIVE_INFINITY;
   }
+}
+
+/** Oldest created first, so a copy is met after its original. @param {string[]} files */
+export function oldestFirst(files) {
+  const born = new Map(
+    files.map((f) => {
+      const s = statSync(f);
+      return [f, s.birthtimeMs || s.mtimeMs];
+    }),
+  );
+  return [...files].sort((a, b) => /** @type {number} */ (born.get(a)) - /** @type {number} */ (born.get(b)));
 }
 
 /**

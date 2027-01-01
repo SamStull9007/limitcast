@@ -3,7 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { devNull } from 'node:os';
 import { join } from 'node:path';
-import { stateDir } from './store.mjs';
+import { stateDir, withStateLock, writeAtomic } from './store.mjs';
 
 // Desktop notifications (opt-in): one per change of state, raised from the status line.
 // Optionally also sent to a phone (ntfy) or a Slack/Discord webhook.
@@ -87,18 +87,23 @@ export function transitions(rows, prev, clock, now = Date.now()) {
  * Check the rows against what was last notified and send what's new. Never throws.
  * @param {Parameters<typeof transitions>[0]} rows
  * @param {(ms:number)=>string} clock
+ * @param {(message:string)=>void} [deliver]
  */
-export function notifyChanges(rows, clock) {
+export function notifyChanges(rows, clock, deliver = send) {
   try {
-    let prev = {};
-    try {
-      prev = JSON.parse(readFileSync(stateFile(), 'utf8'));
-    } catch {
-      /* first run */
-    }
-    const { messages, next } = transitions(rows, prev, clock);
-    if (JSON.stringify(next) !== JSON.stringify(prev)) writeFileSync(stateFile(), JSON.stringify(next));
-    for (const m of messages) send(m);
+    // Every session checks: read and record under one lock, so each change is sent once.
+    const messages = withStateLock(() => {
+      let prev = {};
+      try {
+        prev = JSON.parse(readFileSync(stateFile(), 'utf8'));
+      } catch {
+        /* first run */
+      }
+      const { messages, next } = transitions(rows, prev, clock);
+      if (JSON.stringify(next) !== JSON.stringify(prev)) writeAtomic(stateFile(), JSON.stringify(next));
+      return messages;
+    }, 'notify.lock');
+    for (const m of messages) deliver(m);
     return messages;
   } catch {
     return [];

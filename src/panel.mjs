@@ -396,7 +396,8 @@ export function startPanel({
   }
   const page = join(stateDir(), 'menu.html');
   const dashboard = join(stateDir(), 'dashboard.html');
-  const env = Object.fromEntries(['LIMITCAST_STATE', 'XDG_STATE_HOME'].filter((key) => process.env[key]).map((key) => [key, process.env[key] ?? '']));
+  const folders = ['LIMITCAST_STATE', 'XDG_STATE_HOME', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'GROK_HOME'];
+  const env = Object.fromEntries(folders.filter((key) => process.env[key]).map((key) => [key, process.env[key] ?? '']));
   writePanelConfig(page, [execPath, script, 'results', '--html', '--no-open'], env, dashboard);
   if (!buildPanelApp()) {
     error('Could not build the menu bar app. Install the Xcode command line tools, which include the Swift compiler.');
