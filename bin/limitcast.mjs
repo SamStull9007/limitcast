@@ -24,7 +24,7 @@ import {
   transcriptCwd,
   undoTrim,
 } from '../src/apply.mjs';
-import { calibrate, limitChange, limitChangeMessage, windowPct } from '../src/calibrate.mjs';
+import { calibrate, dropStaleCalibration, limitChange, limitChangeMessage, windowPct } from '../src/calibrate.mjs';
 import { applyCodexTrim, codexConfigPath, codexServers, codexStartup, codexTrimReport, codexUsedServers, undoCodexTrim } from '../src/codex.mjs';
 import { codexHooks, trustLine } from '../src/codex-trust.mjs';
 import {
@@ -1648,6 +1648,7 @@ async function refreshValue(preread) {
   await scanSessions(v, { root: claudeRoot(), baseline: o ? { at: o.first.at, chars: o.first.chars } : null, now });
   // Recalibrate from the last 8 days when there is enough data; keep the last good calibration otherwise.
   const usage = preread ? preread.filter((u) => u.t >= since) : await readUsage(since, {});
+  dropStaleCalibration(v);
   const c = calibrate(claude, usage);
   if (c) v.calib = { ...c, at: now };
   // Once a day, the last 3 days on their own: a lasting shift against earlier days means the limit itself changed.

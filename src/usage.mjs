@@ -47,7 +47,8 @@ export function claudeUsage(line, seen, session) {
   return {
     t,
     src: 'claude',
-    session,
+    // A subagent has its own file but belongs to the session that spawned it, whose readings calibration matches.
+    session: (ev.isSidechain && ev.sessionId) || session,
     project: ev.cwd ?? '',
     model: ev.message.model ?? '',
     sidechain: !!ev.isSidechain,
@@ -367,7 +368,7 @@ export async function readUsage(since, roots = {}, activity) {
 }
 
 const CACHE_KEEP_MS = 35 * 86400_000;
-const USAGE_CACHE_VERSION = 7; // 7: U+2028 inside a record no longer marks it torn; 6: text-block slash commands; 5: activity completeness. Re-read older entries before pruning.
+const USAGE_CACHE_VERSION = 8; // 8: Claude subagent records carry the parent session; 7: U+2028 inside a record no longer marks it torn; 6: text-block slash commands; 5: activity completeness. Re-read older entries before pruning.
 const usageCacheFile = () => join(stateDir(), 'usage-cache.json');
 
 /** @returns {Record<string, {s:number, m:number, u:Usage[], a?:{skills:string[], mcp:string[], observed:boolean, complete:boolean}}>} */

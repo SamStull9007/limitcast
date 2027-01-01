@@ -10,6 +10,19 @@ import { claudeAccounts } from './forecast.mjs';
 /** @typedef {import('./usage.mjs').Usage} Usage */
 
 const MIN_OBS = 30;
+export const CALIB_VERSION = 2; // 2: Claude subagent tokens count
+
+/**
+ * Forget calibrations made by an older method: they read too high, and the correction would look like a limit change.
+ * @param {import('./value.mjs').Value} v
+ */
+export function dropStaleCalibration(v) {
+  if (v.calibVersion === CALIB_VERSION) return;
+  delete v.calib;
+  delete v.calibHistory;
+  delete v.limitChange;
+  v.calibVersion = CALIB_VERSION;
+}
 
 /**
  * @param {Sample[]} samples

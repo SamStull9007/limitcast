@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Claude Code subagent tokens now count toward the percent-per-token calibration and under the session that spawned them. Shown percentages were too high for anyone who uses subagents. The old calibration is replaced at the next daily rollup.
+
 ## 0.26.7 — 2027-01-01
 
 - `install`, `uninstall` and `doctor` treat a command as limitcast's only when it runs limitcast. A status line or hook whose path merely contains the word is left alone.

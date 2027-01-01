@@ -15,7 +15,7 @@ import { claudeUsage, jsonlLines } from './usage.mjs';
 /** @typedef {{at:number, turns:number, savedPerTurn:number, calls?:number[]}} SessionValue  calls: main-thread timestamps; absent in legacy records */
 /** @typedef {{src:string, win:string, at:number, lead:number|null, unseen:boolean}} HitValue  lead: minutes of warning */
 /** @typedef {{t:number, src:string, win:string, shadow:boolean, outcome:string}} BlockValue */
-/** @typedef {{since:number, contextSince?:number, scanned:number, sessions:Record<string, SessionValue>, hits:Record<string, HitValue>, blocks:Record<string, BlockValue>, switches?:Record<string, {shadow:boolean}>, calib?:{fresh:number, read:number, n:number, at:number}, calibHistory?:{fresh:number, read:number, n:number, at:number}[], limitChange?:{from:number, to:number, at:number}, outcomesVersion?:number}} Value
+/** @typedef {{since:number, contextSince?:number, scanned:number, sessions:Record<string, SessionValue>, hits:Record<string, HitValue>, blocks:Record<string, BlockValue>, switches?:Record<string, {shadow:boolean}>, calib?:{fresh:number, read:number, n:number, at:number}, calibHistory?:{fresh:number, read:number, n:number, at:number}[], limitChange?:{from:number, to:number, at:number}, outcomesVersion?:number, calibVersion?:number}} Value
  *   calibHistory: one calibration of the last 3 days per day, to notice limit changes */
 
 const file = () => join(stateDir(), 'value.json');
